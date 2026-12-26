@@ -1,6 +1,12 @@
 # redact-mcp
 
-[简体中文](./README.zh-CN.md) · Node.js 20+ · ESM · MIT
+[![npm version](https://img.shields.io/npm/v/redact-mcp?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/redact-mcp)
+[![CI status](https://github.com/liuguowei4/redact-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/liuguowei4/redact-mcp/actions/workflows/ci.yml)
+[![CodeQL status](https://github.com/liuguowei4/redact-mcp/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/liuguowei4/redact-mcp/actions/workflows/github-code-scanning/codeql)
+[![Supported Node.js versions](https://img.shields.io/node/v/redact-mcp?label=Node.js&logo=nodedotjs&logoColor=white&color=338242)](https://nodejs.org/en/download)
+[![MIT license](https://img.shields.io/npm/l/redact-mcp?label=License&color=007ec6)](./LICENSE)
+
+[简体中文](./README.zh-CN.md) · ESM
 
 Redact sensitive text on your machine with a CLI, a typed SDK or a stdio MCP server. All three use the same local rules.
 

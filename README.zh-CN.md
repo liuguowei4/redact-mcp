@@ -1,6 +1,12 @@
 # redact-mcp
 
-[English](./README.md) · Node.js 20+ · ESM · MIT
+[![npm 版本](https://img.shields.io/npm/v/redact-mcp?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/redact-mcp)
+[![CI 状态](https://github.com/liuguowei4/redact-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/liuguowei4/redact-mcp/actions/workflows/ci.yml)
+[![CodeQL 状态](https://github.com/liuguowei4/redact-mcp/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/liuguowei4/redact-mcp/actions/workflows/github-code-scanning/codeql)
+[![支持的 Node.js 版本](https://img.shields.io/node/v/redact-mcp?label=Node.js&logo=nodedotjs&logoColor=white&color=338242)](https://nodejs.org/en/download)
+[![MIT 许可证](https://img.shields.io/npm/l/redact-mcp?label=License&color=007ec6)](./LICENSE)
+
+[English](./README.md) · ESM
 
 在本机脱敏敏感文本。CLI、带类型声明的 SDK 和 stdio MCP Server 共用同一套规则。
 
