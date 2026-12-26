@@ -1,0 +1,116 @@
+# redact-mcp
+
+[简体中文](./README.zh-CN.md) · Node.js 20+ · ESM · MIT
+
+Redact sensitive text on your machine with a CLI, a typed SDK or a stdio MCP server. All three use the same local rules.
+
+| Before | After |
+| --- | --- |
+| `alice@example.com 13800138000 sk-demo-1234567890abcdef` | `[EMAIL_1] [PHONE_1] [TOKEN_1]` |
+
+**Try a dry run with sample data.** This reports detections without printing any input or redacted text.
+
+```sh
+npx redact-mcp --dry-run --json "alice@example.com 13800138000 sk-demo-1234567890abcdef"
+```
+
+```json
+{"findingsCount":3,"categories":["EMAIL","PHONE","TOKEN"],"retryable":false}
+```
+
+The `npx` examples use the published package. For a checkout, run `npm ci` and `npm run build`, then replace `npx redact-mcp` with `node dist/cli.js`. Installation and `npx` may contact npm. Scanning and redaction make no network requests.
+
+## CLI quick reference
+
+```sh
+npx redact-mcp "Contact alice@example.com"
+npx redact-mcp --mode mask "13800138000"
+npx redact-mcp --mode hash --json "alice@example.com"
+npx redact-mcp --pattern "CASE-[0-9]+" --pattern "REF-[0-9]+" "CASE-42 REF-9"
+npx redact-mcp --help
+```
+
+Omit the text to read UTF-8 from stdin until EOF. For real data, prefer stdin to keep secrets out of shell history and process arguments. For example, in PowerShell 7 you can pipe a file into a local build.
+
+```powershell
+Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
+```
+
+- By default stdout contains the redacted text. Use `--` before input that starts with a dash.
+- `--json` prints the full SDK result. `--dry-run` limits either output format to a summary.
+- `--pattern` adds a custom regex and can be repeated. Errors go to stderr with a nonzero exit code. Add `--json` for machine-readable errors.
+
+## Modes and rules
+
+| Mode | Result for `alice@example.com` | Behavior |
+| --- | --- | --- |
+| `placeholder` (default) | `[EMAIL_1]` | Counts occurrences separately for each category, starting at 1 on each call. |
+| `mask` | `al*************om` | Keeps two characters at each end. Hides matches of four characters or fewer in full. |
+| `hash` | `[EMAIL_ff8d9819fc0e]` | Uses the first 12 hex digits of SHA-256. Equal values produce equal labels. |
+
+The built-in rules detect email addresses (`EMAIL`), Chinese mobile numbers and common North American and international formats (`PHONE`), 15- and 18-character Chinese resident IDs (`ID_CARD`), and common credentials (`TOKEN`). Examples include `sk-` keys, GitHub, GitLab, Slack, npm, Hugging Face, Stripe, AWS access key IDs, Google API keys, JWTs, Bearer tokens and labeled API key values.
+
+All rules scan the original text. Overlapping spans count once, using the category of the earliest match. Built-ins take priority over custom rules at the same position. `categories` lists distinct categories in first-seen order. To inspect the regexes or validate custom rules before scanning, call `compileRules(customPatterns)`.
+
+Review the output before sharing. Patterns can miss secrets or match ordinary numbers. Masking reveals part of each value, and short unsalted hashes permit correlation and guessing.
+
+## TypeScript SDK
+
+Install with `npm install redact-mcp`. The ESM entry point exports a synchronous function and its TypeScript types. The core uses only Node.js built-ins.
+
+```ts
+import { scrubLocalText, type ScrubInput } from 'redact-mcp';
+
+const input: ScrubInput = {
+  text: 'CASE-42 assigned to alice@example.com',
+  mode: 'placeholder',
+  customPatterns: ['CASE-\\d+'],
+};
+
+const result = scrubLocalText(input);
+if ('code' in result) {
+  console.error(result.code, result.message);
+} else {
+  console.log(result.redactedText); // [CUSTOM_1] assigned to [EMAIL_1]
+}
+```
+
+Success returns `{ redactedText, findingsCount, categories, retryable: false }`. Invalid input or a malformed pattern returns `{ code, message, retryable: false }` with `INVALID_INPUT` or `INVALID_PATTERN`. Error messages omit the submitted text and regex source.
+
+Supply trusted JavaScript regex sources without delimiters. They run globally in Unicode mode (`gu`) and produce `CUSTOM` findings. Empty patterns are invalid and zero-width matches are ignored. Native regex execution has no timeout, so avoid expressions with excessive backtracking.
+
+## MCP configuration
+
+Add this entry to a client that supports `mcpServers`. To run the installed build entirely offline, use `"command": "node"` and `"args": ["C:/path/to/redact-mcp/dist/server.js"]`, adjusted to your absolute path.
+
+```json
+{
+  "mcpServers": {
+    "redact-mcp": {
+      "command": "npx",
+      "args": ["-y", "redact-mcp", "--mcp"]
+    }
+  }
+}
+```
+
+Call `redact_text` with the same fields as the SDK.
+
+```json
+{"text":"Contact alice@example.com about CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}
+```
+
+The tool returns a text summary in `content` and the SDK result in `structuredContent`. For business errors it sets `isError: true` and puts a JSON string with `code`, `message` and `retryable` in `content[0].text`. The server reserves stdout for MCP. The calling client sees the original input, so use a trusted local client for sensitive data.
+
+## Development and releases
+
+```sh
+npm ci
+npm test
+npm run build
+node dist/cli.js --dry-run --json "alice@example.com 13800138000 sk-demo-1234567890abcdef"
+```
+
+The build type-checks the sources and tests, then writes ESM and `dist/index.d.ts`. Before releasing, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the public GitHub repository and `release.yml`. A pushed `v*` tag triggers tests, a build, public npm publication with provenance and a GitHub Release. Match the tag to the version in `package.json`.
+
+[MIT license](./LICENSE)

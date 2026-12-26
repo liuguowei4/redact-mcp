@@ -1,0 +1,114 @@
+import { createHash } from 'node:crypto';
+import { compileRules, type Category, type InvalidPattern, type Rule } from './rules.js';
+
+export const REDACTION_MODES = Object.freeze(['placeholder', 'mask', 'hash'] as const);
+export type RedactionMode = (typeof REDACTION_MODES)[number];
+
+export interface ScrubInput {
+  text: string;
+  mode?: RedactionMode | undefined;
+  /** Trusted JavaScript regex sources, matched globally in Unicode mode. */
+  customPatterns?: readonly string[] | undefined;
+}
+
+export type ScrubResult = {
+  redactedText: string;
+  findingsCount: number;
+  categories: Category[];
+  retryable: false;
+};
+
+export type ScrubError = InvalidPattern | {
+  code: 'INVALID_INPUT';
+  message: string;
+  retryable: false;
+};
+
+interface Finding {
+  start: number;
+  end: number;
+  category: Category;
+}
+
+function scan(text: string, rules: Rule[]): Finding[] | ScrubError {
+  const findings: Finding[] = [];
+  for (const { category, pattern } of rules) {
+    try {
+      // matchAll automatically advances past zero-width matches.
+      for (const match of text.matchAll(pattern)) {
+        if (!match[0]) continue;
+        findings.push({ start: match.index, end: match.index + match[0].length, category });
+      }
+    } catch (error) {
+      // V8 can defer regex compilation until the first match.
+      if (category !== 'CUSTOM') throw error;
+      return { code: 'INVALID_PATTERN', message: 'Cannot execute custom pattern.', retryable: false };
+    }
+  }
+
+  // Stable sorting favors built-ins on ties. Union overlapping spans before
+  // replacing anything, so no suffix leaks or generated labels get rescanned.
+  findings.sort((a, b) => a.start - b.start);
+  const merged: Finding[] = [];
+  for (const finding of findings) {
+    const previous = merged.at(-1);
+    if (previous && finding.start < previous.end) {
+      previous.end = Math.max(previous.end, finding.end);
+    } else {
+      merged.push(finding);
+    }
+  }
+  return merged;
+}
+
+function replaceValue(value: string, category: Category, ordinal: number, mode: RedactionMode): string {
+  switch (mode) {
+    case 'placeholder':
+      return `[${category}_${ordinal}]`;
+    case 'hash': {
+      const digest = createHash('sha256').update(value).digest('hex').slice(0, 12);
+      return `[${category}_${digest}]`;
+    }
+    case 'mask': {
+      const chars = [...value];
+      if (chars.length <= 4) return '*'.repeat(chars.length);
+      return chars.slice(0, 2).join('') + '*'.repeat(chars.length - 4) + chars.slice(-2).join('');
+    }
+  }
+}
+
+/** Redact locally. Use 'code' in result to distinguish invalid input from a successful scan. */
+export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
+  if (!input || typeof input.text !== 'string') {
+    return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
+  }
+  const { text, mode = 'placeholder', customPatterns = [] } = input;
+  if (!REDACTION_MODES.includes(mode)) {
+    return { code: 'INVALID_INPUT', message: 'Expected placeholder, mask or hash mode.', retryable: false };
+  }
+  if (!Array.isArray(customPatterns) || customPatterns.some((source) => typeof source !== 'string')) {
+    return { code: 'INVALID_INPUT', message: 'Expected customPatterns to be an array of strings.', retryable: false };
+  }
+
+  const rules = compileRules(customPatterns);
+  if ('code' in rules) return rules;
+  const findings = scan(text, rules);
+  if ('code' in findings) return findings;
+
+  const counts = new Map<Category, number>();
+  const output: string[] = [];
+  let offset = 0;
+  for (const { start, end, category } of findings) {
+    const ordinal = (counts.get(category) ?? 0) + 1;
+    counts.set(category, ordinal);
+    output.push(text.slice(offset, start), replaceValue(text.slice(start, end), category, ordinal, mode));
+    offset = end;
+  }
+  output.push(text.slice(offset));
+  return {
+    redactedText: output.join(''),
+    findingsCount: findings.length,
+    categories: [...counts.keys()],
+    retryable: false,
+  };
+}

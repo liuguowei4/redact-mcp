@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Set the source repository for npm provenance
+        run: npm pkg set repository.type=git "repository.url=git+${{ github.server_url }}/${{ github.repository }}.git"
+      - run: npm publish --access public
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true

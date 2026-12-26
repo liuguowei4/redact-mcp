@@ -1,0 +1,116 @@
+# redact-mcp
+
+[English](./README.md) · Node.js 20+ · ESM · MIT
+
+在本机脱敏敏感文本。CLI、带类型声明的 SDK 和 stdio MCP Server 共用同一套规则。
+
+| 脱敏前 | 脱敏后 |
+| --- | --- |
+| `alice@example.com 13800138000 sk-demo-1234567890abcdef` | `[EMAIL_1] [PHONE_1] [TOKEN_1]` |
+
+**一键干跑**，只查看命中统计，原文和脱敏后的全文都不会打印。
+
+```sh
+npx redact-mcp --dry-run --json "alice@example.com 13800138000 sk-demo-1234567890abcdef"
+```
+
+```json
+{"findingsCount":3,"categories":["EMAIL","PHONE","TOKEN"],"retryable":false}
+```
+
+`npx` 示例适用于发布后的包。使用本地源码时，先运行 `npm ci` 和 `npm run build`，再把示例中的 `npx redact-mcp` 换成 `node dist/cli.js`。安装依赖或使用 `npx` 时可能访问 npm 仓库。扫描和脱敏过程本身不发起网络请求。
+
+## CLI 速查
+
+```sh
+npx redact-mcp "联系 alice@example.com"
+npx redact-mcp --mode mask "13800138000"
+npx redact-mcp --mode hash --json "alice@example.com"
+npx redact-mcp --pattern "CASE-[0-9]+" --pattern "REF-[0-9]+" "CASE-42 REF-9"
+npx redact-mcp --help
+```
+
+省略文本参数时，CLI 从标准输入读取 UTF-8 文本，直至输入结束。处理真实数据时建议用管道，避免敏感内容进入命令历史或进程参数。例如，在 PowerShell 7 中可以将日志传给本地构建。
+
+```powershell
+Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
+```
+
+- 默认向标准输出写入脱敏后的文本。如果文本以短横线开头，在文本参数前加 `--`。
+- `--json` 输出完整 SDK 结果。加上 `--dry-run` 后，普通文本和 JSON 都只输出摘要。
+- `--pattern` 可多次传入，每次增加一个自定义正则。出错时 CLI 以非零状态码退出，错误写入标准错误流。加上 `--json` 可获得结构化错误。
+
+## 模式与规则
+
+| 模式 | `alice@example.com` 的输出 | 行为 |
+| --- | --- | --- |
+| `placeholder`（默认） | `[EMAIL_1]` | 按类别分别编号，每次调用从 1 开始，相同内容也逐次计数。 |
+| `mask` | `al*************om` | 首尾各保留两个字符，长度不超过四个字符时全部打码。 |
+| `hash` | `[EMAIL_ff8d9819fc0e]` | 取 SHA-256 摘要的前 12 位十六进制字符，相同值生成相同标记。 |
+
+内置规则覆盖邮箱（`EMAIL`）、中国大陆手机号及常见北美和国际号码（`PHONE`）、15 位和 18 位中国居民身份证号（`ID_CARD`），以及常见凭证（`TOKEN`）。凭证包括 `sk-` 密钥、GitHub、GitLab、Slack、npm、Hugging Face 和 Stripe 等服务的令牌或密钥、AWS 访问密钥 ID、Google API Key、JWT、Bearer 令牌和带字段名的 API Key。
+
+所有规则都扫描原文。重叠区间合并计为一次，类别取起点最靠前的匹配。同一起点优先使用内置规则。`categories` 按首次检出的顺序列出类别并去重。可以调用 `compileRules(customPatterns)` 查看正则或预先校验自定义规则。
+
+正则可能漏检或把普通数字误判为敏感数据，分享前请复核结果。打码模式保留部分原值，未加盐的短哈希可用于关联记录，低熵原值也可能被猜出。
+
+## TypeScript SDK
+
+使用 `npm install redact-mcp` 安装。ESM 入口导出同步纯函数及其类型，核心引擎只使用 Node.js 内置模块。
+
+```ts
+import { scrubLocalText, type ScrubInput } from 'redact-mcp';
+
+const input: ScrubInput = {
+  text: '工单 CASE-42 已分配给 alice@example.com',
+  mode: 'placeholder',
+  customPatterns: ['CASE-\\d+'],
+};
+
+const result = scrubLocalText(input);
+if ('code' in result) {
+  console.error(result.code, result.message);
+} else {
+  console.log(result.redactedText); // 工单 [CUSTOM_1] 已分配给 [EMAIL_1]
+}
+```
+
+成功时返回 `{ redactedText, findingsCount, categories, retryable: false }`。输入无效或正则非法时返回 `{ code, message, retryable: false }`，错误码分别为 `INVALID_INPUT` 和 `INVALID_PATTERN`。错误消息不包含原文或正则内容。
+
+`customPatterns` 接受不带分隔符的 JavaScript 正则源码，按 `gu` 标志全局匹配，归入 `CUSTOM`。空正则会报错，零宽匹配会跳过。原生正则执行没有超时限制，请仅使用可信规则，避免可能出现大量回溯的表达式。
+
+## MCP 配置
+
+在支持 `mcpServers` 的客户端中加入以下配置。若要完全离线启动本机构建，可改用 `"command": "node"` 和 `"args": ["C:/path/to/redact-mcp/dist/server.js"]`，并按实际情况调整绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "redact-mcp": {
+      "command": "npx",
+      "args": ["-y", "redact-mcp", "--mcp"]
+    }
+  }
+}
+```
+
+`redact_text` 工具接受与 SDK 相同的输入字段。
+
+```json
+{"text":"联系 alice@example.com 处理 CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}
+```
+
+成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。业务错误会设置 `isError: true`，并在 `content[0].text` 返回包含 `code`、`message` 和 `retryable` 的 JSON 字符串。服务端标准输出仅传输 MCP 消息。调用方能看到原始输入，处理敏感数据时应选用可信的本地客户端。
+
+## 开发与发布
+
+```sh
+npm ci
+npm test
+npm run build
+node dist/cli.js --dry-run --json "alice@example.com 13800138000 sk-demo-1234567890abcdef"
+```
+
+构建会先检查源码和测试的类型，再生成 ESM 文件和 `dist/index.d.ts`。发布前，请为公开 GitHub 仓库及 `release.yml` 配置 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)。推送 `v*` 标签会触发测试、构建、带来源证明的 npm 公开发布和 GitHub Release 创建流程。标签版本应与 `package.json` 一致。
+
+[MIT 许可证](./LICENSE)

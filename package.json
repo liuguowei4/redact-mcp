@@ -1,0 +1,38 @@
+{
+  "name": "redact-mcp",
+  "version": "0.1.0",
+  "description": "Redact sensitive text locally with a Node.js SDK, command-line tool and stdio MCP server.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": ["redaction", "privacy", "pii", "mcp", "cli"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "redact-mcp": "dist/cli.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && tsup"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.0",
+    "tsup": "^8.5.0",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
