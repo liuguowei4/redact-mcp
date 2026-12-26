@@ -47,5 +47,8 @@
     "tsup": {
       "esbuild": "^0.28.2"
     }
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
