@@ -9,6 +9,8 @@ permissions:
   contents: write
   id-token: write
 
+concurrency: release-${{ github.ref }}
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -22,11 +24,35 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Set the source repository for npm provenance
-        run: npm pkg set repository.type=git "repository.url=git+${{ github.server_url }}/${{ github.repository }}.git"
-      - run: npm publish --access public
+      - name: Check tag and published npm version
+        id: registry
+        run: |
+          node --input-type=module -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+            const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
+            if (process.env.GITHUB_REF_NAME !== `v${version}`) {
+              throw new Error(`Expected tag v${version}, got ${process.env.GITHUB_REF_NAME}`);
+            }
+
+            const url = `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+            const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+            if (response.status === 200) {
+              const published = await response.json();
+              if (published.name !== name || published.version !== version) {
+                throw new Error("Unexpected npm registry metadata");
+              }
+              console.log(`${name}@${version} is already published. Skipping npm publish.`);
+            } else if (response.status !== 404) {
+              throw new Error(`npm registry check failed with HTTP ${response.status}`);
+            }
+            appendFileSync(process.env.GITHUB_OUTPUT, `publish=${response.status === 404}\n`);
+          '
+      - name: Publish new npm version
+        if: steps.registry.outputs.publish == 'true'
+        run: npm publish --access public --registry=https://registry.npmjs.org/
         env:
           NPM_CONFIG_PROVENANCE: 'true'
-      - uses: softprops/action-gh-release@v2
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
