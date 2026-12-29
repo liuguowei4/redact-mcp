@@ -56,6 +56,8 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 内置规则覆盖邮箱（`EMAIL`）、中国大陆手机号及常见北美和国际号码（`PHONE`）、15 位和 18 位中国居民身份证号（`ID_CARD`），以及常见凭证（`TOKEN`）。凭证包括 `sk-` 密钥、GitHub、GitLab、Slack、npm、Hugging Face 和 Stripe 等服务的令牌或密钥、AWS 访问密钥 ID、Google API Key、JWT、Bearer 令牌和带字段名的 API Key。
 
+手机号规则会跳过紧跟在已识别的时间戳或订单号标签后的 10 位或 11 位连续数字，例如 `timestamp=1700000000` 和 `order_id=1234567890`。相同数字在没有标签时仍可能被识别为手机号。如需同时脱敏订单号，可以添加自定义规则。
+
 所有规则都扫描原文。重叠区间合并计为一次，类别取起点最靠前的匹配。同一起点优先使用内置规则。`categories` 按首次检出的顺序列出类别并去重。可以调用 `compileRules(customPatterns)` 查看正则或预先校验自定义规则。
 
 正则可能漏检或把普通数字误判为敏感数据，分享前请复核结果。打码模式保留部分原值，未加盐的短哈希可用于关联记录，低熵原值也可能被猜出。

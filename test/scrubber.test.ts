@@ -75,6 +75,68 @@ describe('built-in rules', () => {
   );
 });
 
+describe('phone numbers in logs and order data', () => {
+  it.each([
+    'timestamp=1700000000 order_id=1234567890',
+    '{"timestamp":1700000000,"orderId":"2025550123"}',
+    "TS = '1700000000' ORDER_NO: 12345678901",
+    'unix_timestamp=1700000000.123&order-number=2025550123',
+    'created_at=1700000000 updatedAt=1700000123',
+    'Order #1234567890 / Order No. 1234567890 / 订单号1234567890',
+    '时间戳：1700000000，订单号：1234567890',
+    '订单编号 1234567890 订单ID=13800138000',
+    'timestamp=1700000000000 order_id=12345678901234567890',
+  ])('keeps numeric metadata intact in %s', (text) => {
+    expect(scrubLocalText({ text })).toStrictEqual({
+      redactedText: text, findingsCount: 0, categories: [], retryable: false,
+    });
+  });
+
+  it('only skips the labeled occurrence and numbers actual phones consecutively', () => {
+    const text = 'timestamp=1700000000 order_id=2025550123 phone=2025550123 13800138000';
+    expect(scrubLocalText({ text })).toStrictEqual({
+      redactedText: 'timestamp=1700000000 order_id=2025550123 phone=[PHONE_1] [PHONE_2]',
+      findingsCount: 2, categories: ['PHONE'], retryable: false,
+    });
+  });
+
+  it.each([
+    ['', '2025550123'],
+    ['mobile=', '13800138000'],
+    ['phone=', '12025550123'],
+    ['not_order_id=', '4155550123'],
+    ['contact-order-id=', '2025550123'],
+    ['order_id_phone=', '2025550123'],
+    ['timestamp=\r\n', '4155550123'],
+    ['orderId: ', '(202) 555-0123'],
+    ['order_id=', '415-555-0123'],
+    ['timestamp=', '+1 202-555-0123'],
+    ['订单号：', '+86 138 0013 8000'],
+    ['ts=', '+44 20 7946 0958'],
+  ])('still detects %s%s as a phone', (prefix, phone) => {
+    expect(scrubLocalText({ text: prefix + phone })).toStrictEqual({
+      redactedText: prefix + '[PHONE_1]', findingsCount: 1, categories: ['PHONE'], retryable: false,
+    });
+  });
+
+  it.each(['mask', 'hash'] as const)('applies the same field boundaries in %s mode', (mode) => {
+    const prefix = 'timestamp=1700000000 orderId=13800138000 phone=';
+    const phone = scrubLocalText({ text: '13800138000', mode });
+    if ('code' in phone) throw new Error('Expected valid phone input');
+    expect(scrubLocalText({ text: prefix + '13800138000', mode })).toStrictEqual({
+      redactedText: prefix + phone.redactedText, findingsCount: 1, categories: ['PHONE'], retryable: false,
+    });
+  });
+
+  it('keeps other detectors and explicit custom patterns active on the same digits', () => {
+    const text = 'order_id=1234567890@example.com token=1234567890 timestamp=1700000000';
+    expect(scrubLocalText({ text, customPatterns: ['1700000000'] })).toStrictEqual({
+      redactedText: 'order_id=[EMAIL_1] token=[TOKEN_1] timestamp=[CUSTOM_1]',
+      findingsCount: 3, categories: ['EMAIL', 'TOKEN', 'CUSTOM'], retryable: false,
+    });
+  });
+});
+
 describe('redaction modes', () => {
   it('numbers occurrences per category in text order and resets counters on each call', () => {
     const text = '电话：13800138000\r\na@example.com a@example.com 13912345678';

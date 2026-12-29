@@ -56,6 +56,8 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 The built-in rules detect email addresses (`EMAIL`), Chinese mobile numbers and common North American and international formats (`PHONE`), 15- and 18-character Chinese resident IDs (`ID_CARD`), and common credentials (`TOKEN`). Examples include `sk-` keys, GitHub, GitLab, Slack, npm, Hugging Face, Stripe, AWS access key IDs, Google API keys, JWTs, Bearer tokens and labeled API key values.
 
+The phone rule skips 10 or 11 consecutive digits immediately after a recognized timestamp or order label, such as `timestamp=1700000000` or `order_id=1234567890`. The same digits can still match a phone number without a label. Use a custom pattern if you also need to redact order IDs.
+
 All rules scan the original text. Overlapping spans count once, using the category of the earliest match. Built-ins take priority over custom rules at the same position. `categories` lists distinct categories in first-seen order. To inspect the regexes or validate custom rules before scanning, call `compileRules(customPatterns)`.
 
 Review the output before sharing. Patterns can miss secrets or match ordinary numbers. Masking reveals part of each value, and short unsalted hashes permit correlation and guessing.

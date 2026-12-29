@@ -20,6 +20,15 @@ const phoneFormats = [
   /\+[1-9](?:[ .-]?\d){6,14}/,
 ].map((format) => format.source).join('|');
 
+// A compact number can be an order ID or a Unix timestamp. Check the field
+// at the end of a phone match so formatted numbers and nearby phones still match.
+const timestampKey = /(?:unix[ _-]?)?time[ _-]?stamp|unix[ _-]?time|ts|(?:created|updated)[ _-]?at/;
+const orderKey = /order[ _-]?(?:id|no\.?|number)/;
+const field = String.raw`(?<![\w-])(?:${timestampKey.source}|${orderKey.source})|时间戳|订单(?:号|编号|id)`;
+const separator = /["']?(?:[ \t]*[:=：#][ \t]*|[ \t]+)["']?/;
+const orderMarker = /(?<![\w-])order[ \t]*#[ \t]*|订单(?:号|编号)/;
+const numericMetadata = String.raw`(?:(?:${field})${separator.source}|${orderMarker.source})\d{10,11}`;
+
 /** Build a fresh set of built-in and optional custom rules for a local scan. */
 export function compileRules(customPatterns: readonly string[] = []): Rule[] | InvalidPattern {
   if (!Array.isArray(customPatterns)) {
@@ -59,7 +68,7 @@ export function compileRules(customPatterns: readonly string[] = []): Rule[] | I
     },
     {
       category: 'PHONE',
-      pattern: new RegExp('(?<!\\d)(?:' + phoneFormats + ')(?!\\d)', 'g'),
+      pattern: new RegExp(String.raw`(?<!\d)(?:${phoneFormats})(?!\d)(?<!${numericMetadata})`, 'gi'),
     },
   ];
 
