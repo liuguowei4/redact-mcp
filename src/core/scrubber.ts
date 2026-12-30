@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { compileRules, type Category, type InvalidPattern, type Rule } from './rules.js';
+import { compileRules, type Category, type InvalidPattern } from './rules.js';
 
 export const REDACTION_MODES = Object.freeze(['placeholder', 'mask', 'hash'] as const);
 export type RedactionMode = (typeof REDACTION_MODES)[number];
@@ -32,7 +32,13 @@ interface Finding {
   category: Category;
 }
 
-function scan(text: string, rules: Rule[]): Finding[] | ScrubError {
+function scan(text: string, customPatterns: readonly string[] = []): Finding[] | ScrubError {
+  if (!Array.isArray(customPatterns) || customPatterns.some((source) => typeof source !== 'string')) {
+    return { code: 'INVALID_INPUT', message: 'Expected customPatterns to be an array of strings.', retryable: false };
+  }
+
+  const rules = compileRules(customPatterns);
+  if ('code' in rules) return rules;
   const findings: Finding[] = [];
   for (const { category, pattern } of rules) {
     try {
@@ -63,6 +69,17 @@ function scan(text: string, rules: Rule[]): Finding[] | ScrubError {
   return merged;
 }
 
+/** Summarize the same merged spans without constructing any replacement text. */
+export function scanLocalText(
+  input: Pick<ScrubInput, 'text' | 'customPatterns'>,
+): Pick<ScrubResult, 'findingsCount' | 'categories'> | ScrubError {
+  const findings = scan(input.text, input.customPatterns);
+  if ('code' in findings) return findings;
+  const categories = new Set<Category>();
+  for (const { category } of findings) categories.add(category);
+  return { findingsCount: findings.length, categories: [...categories] };
+}
+
 function replaceValue(value: string, category: Category, ordinal: number, mode: RedactionMode): string {
   switch (mode) {
     case 'placeholder':
@@ -84,20 +101,15 @@ export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
   if (!input || typeof input.text !== 'string') {
     return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
   }
-  const { text, mode = 'placeholder', stablePlaceholders = false, customPatterns = [] } = input;
+  const { text, mode = 'placeholder', stablePlaceholders = false, customPatterns } = input;
   if (!REDACTION_MODES.includes(mode)) {
     return { code: 'INVALID_INPUT', message: 'Expected placeholder, mask or hash mode.', retryable: false };
   }
   if (typeof stablePlaceholders !== 'boolean') {
     return { code: 'INVALID_INPUT', message: 'Expected stablePlaceholders to be a boolean.', retryable: false };
   }
-  if (!Array.isArray(customPatterns) || customPatterns.some((source) => typeof source !== 'string')) {
-    return { code: 'INVALID_INPUT', message: 'Expected customPatterns to be an array of strings.', retryable: false };
-  }
 
-  const rules = compileRules(customPatterns);
-  if ('code' in rules) return rules;
-  const findings = scan(text, rules);
+  const findings = scan(text, customPatterns);
   if ('code' in findings) return findings;
 
   const reuse = mode === 'placeholder' && stablePlaceholders;

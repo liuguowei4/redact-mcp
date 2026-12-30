@@ -122,7 +122,7 @@ if ('code' in result) {
 
 ## MCP 配置
 
-在支持 `mcpServers` 的客户端中加入以下配置。若要完全离线启动本机构建，可改用 `"command": "node"` 和 `"args": ["C:/path/to/redact-mcp/dist/server.js"]`，并按实际情况调整绝对路径。
+在支持 `mcpServers` 的客户端中加入以下配置。若要离线使用或体验尚未发布到 npm 的功能，请在本地运行 `npm run build`，再改用 `"command": "node"` 和 `"args": ["C:/path/to/redact-mcp/dist/server.js"]`，并按实际情况调整绝对路径。
 
 ```json
 {
@@ -135,13 +135,34 @@ if ('code' in result) {
 }
 ```
 
-`redact_text` 工具接受与 SDK 相同的输入字段。
+### `redact_text`
+
+`redact_text` 工具接受与 SDK 相同的输入字段。成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。
 
 ```json
 {"text":"联系 alice@example.com 处理 CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}
 ```
 
-成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。业务错误会设置 `isError: true`，并在 `content[0].text` 返回包含 `code`、`message` 和 `retryable` 的 JSON 字符串。服务端标准输出仅传输 MCP 消息。调用方能看到原始输入，处理敏感数据时应选用可信的本地客户端。
+### `scan_text`
+
+只需命中数量和类别时，使用 `scan_text`。`text` 为必填项，`customPatterns` 为可选项。计数规则与 `redact_text` 一致，重叠的匹配合并计为一次，重复出现的值逐次计数，类别按首次命中顺序列出并去重。
+
+```json
+{"text":"联系 alice@example.com 处理 CASE-42","customPatterns":["CASE-\\d+"]}
+```
+
+响应仅包含统计摘要，不返回原文、命中片段或脱敏后的文本。
+
+```json
+{
+  "content": [{"type":"text","text":"Found 2 matches (EMAIL, CUSTOM)."}],
+  "structuredContent": {"findingsCount":2,"categories":["EMAIL","CUSTOM"]}
+}
+```
+
+两个工具遇到业务错误时都会设置 `isError: true`。正则非法时，`content[0].text` 返回的 JSON 字符串包含错误码 `INVALID_PATTERN`、`message` 和 `retryable: false`，不包含原文或正则内容。
+
+服务端标准输出仅传输 MCP 消息。即使使用 `scan_text`，调用方仍能看到原始输入，处理敏感数据时应选用可信的本地客户端。
 
 ## 开发与发布
 

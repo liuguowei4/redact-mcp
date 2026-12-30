@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { CATEGORIES, REDACTION_MODES, scrubLocalText } from '../../index.js';
+import { REDACTION_MODES, scrubLocalText } from '../../index.js';
+import { customPatternsSchema, findingFields, summary, toolError } from './shared.js';
 
 const inputSchema = z.object({
   text: z.string().describe('Plain text to redact locally.'),
@@ -8,15 +9,12 @@ const inputSchema = z.object({
   stablePlaceholders: z.boolean().optional().describe(
     'In placeholder mode, reuse a label for exact repeats in the same category within this call. Defaults to false.',
   ),
-  customPatterns: z.array(z.string()).optional().describe(
-    'Trusted JavaScript regular expression sources without delimiters, evaluated with gu flags.',
-  ),
+  customPatterns: customPatternsSchema,
 });
 
 const outputSchema = z.object({
   redactedText: z.string(),
-  findingsCount: z.number().int().nonnegative(),
-  categories: z.array(z.enum(CATEGORIES)),
+  ...findingFields,
   retryable: z.literal(false),
 });
 
@@ -28,17 +26,9 @@ export function registerRedactTool(server: McpServer): void {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (input) => {
     const result = scrubLocalText(input);
-    if ('code' in result) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
-    }
-    const { findingsCount, categories } = result;
-    const details = categories.length ? ` (${categories.join(', ')})` : '';
-    const summary = `Redacted ${findingsCount} ${findingsCount === 1 ? 'match' : 'matches'}${details}.`;
+    if ('code' in result) return toolError(result);
     return {
-      content: [{ type: 'text', text: summary }],
+      content: summary('Redacted', result),
       structuredContent: result,
     };
   });

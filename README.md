@@ -122,7 +122,7 @@ Supply trusted JavaScript regex sources without delimiters. They run globally in
 
 ## MCP configuration
 
-Add this entry to a client that supports `mcpServers`. To run the installed build entirely offline, use `"command": "node"` and `"args": ["C:/path/to/redact-mcp/dist/server.js"]`, adjusted to your absolute path.
+Add this entry to a client that supports `mcpServers`. For offline use or to try features before they reach npm, run `npm run build` locally and use `"command": "node"` and `"args": ["C:/path/to/redact-mcp/dist/server.js"]`, adjusted to your absolute path.
 
 ```json
 {
@@ -135,13 +135,34 @@ Add this entry to a client that supports `mcpServers`. To run the installed buil
 }
 ```
 
-Call `redact_text` with the same fields as the SDK.
+### `redact_text`
+
+Call `redact_text` with the same fields as the SDK. It returns a text summary in `content` and the full SDK result in `structuredContent`.
 
 ```json
 {"text":"Contact alice@example.com about CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}
 ```
 
-The tool returns a text summary in `content` and the SDK result in `structuredContent`. For business errors it sets `isError: true` and puts a JSON string with `code`, `message` and `retryable` in `content[0].text`. The server reserves stdout for MCP. The calling client sees the original input, so use a trusted local client for sensitive data.
+### `scan_text`
+
+Use `scan_text` when you only need a count and categories. It requires `text` and accepts optional `customPatterns`. Like `redact_text`, it counts overlapping matches once, counts repeated values separately and lists each category once in order of first appearance.
+
+```json
+{"text":"Contact alice@example.com about CASE-42","customPatterns":["CASE-\\d+"]}
+```
+
+The response contains only a statistical summary. It omits the original text, matched values and redacted text.
+
+```json
+{
+  "content": [{"type":"text","text":"Found 2 matches (EMAIL, CUSTOM)."}],
+  "structuredContent": {"findingsCount":2,"categories":["EMAIL","CUSTOM"]}
+}
+```
+
+Both tools set `isError: true` for business errors. An invalid regex produces a JSON string in `content[0].text` with `code` set to `INVALID_PATTERN`, a `message` and `retryable: false`. It omits the input text and regex source.
+
+The server reserves stdout for MCP. The calling client sees the original input even for `scan_text`, so use a trusted local client for sensitive data.
 
 ## Development and releases
 
