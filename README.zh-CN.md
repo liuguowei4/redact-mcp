@@ -63,6 +63,21 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 正则可能漏检或把普通数字误判为敏感数据，分享前请复核结果。打码模式保留部分原值，未加盐的短哈希可用于关联记录，低熵原值也可能被猜出。
 
+### 密码与数据库连接串
+
+SDK、CLI 和 MCP Server 默认启用以下两条规则。表中每行都是一次独立调用，使用 `placeholder` 模式。
+
+| 脱敏前 | 脱敏后 |
+| --- | --- |
+| `{"password":"demo phrase","role":"reader"}` | `{"password":"[PASSWORD_1]","role":"reader"}` |
+| `Server=db.test;Password=demo42;Database=shop` | `Server=db.test;Password=[PASSWORD_1];Database=shop` |
+| `DATABASE_URL=postgresql://demo:fake@db.test/shop?sslmode=require` | `DATABASE_URL=[DATABASE_URL_1]` |
+
+- `PASSWORD` 仅替换 `password`、`passwd`、`pwd`、`passphrase`、`DB_PASSWORD`、`密码` 等字段通过 `=`、`:` 或 `：` 指定的值，保留字段名和两侧引号。值中含有空格、逗号或分号时，建议加引号。对于 `Pwd={demo;42}` 这样的 ODBC 字段，脱敏后保留花括号。
+- `DATABASE_URL` 在登录信息、查询参数或 JDBC 属性中识别到密码时，替换整个数据库 URI，例如 `redis://:demo@cache.test/0` 和 `jdbc:mysql://db.test/shop?password=demo42`。支持 PostgreSQL（`postgres`、`postgresql`）、MySQL、MariaDB、MongoDB（含 `mongodb+srv`）、Redis（含 `rediss`）和 SQL Server（`mssql`、`sqlserver`）。
+
+规则会跳过 `password=${DB_PASSWORD}` 这类常见变量引用和 `PWD=/home/demo` 这类工作目录。无凭据的数据库地址和普通 HTTP(S) 网址本身不会触发 `DATABASE_URL`，地址中的内容仍可能命中其他规则。分享前请特别复核非标准格式和未加引号的值。
+
 ### 稳定占位符
 
 想在多轮对话中辨认同一位联系人，可以一次传入整段对话。用本地构建运行以下示例。

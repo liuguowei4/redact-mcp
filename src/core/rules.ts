@@ -1,4 +1,6 @@
-export const CATEGORIES = Object.freeze(['EMAIL', 'PHONE', 'TOKEN', 'ID_CARD', 'CUSTOM'] as const);
+export const CATEGORIES = Object.freeze([
+  'EMAIL', 'PHONE', 'TOKEN', 'ID_CARD', 'CUSTOM', 'PASSWORD', 'DATABASE_URL',
+] as const);
 export type Category = (typeof CATEGORIES)[number];
 
 export interface Rule {
@@ -29,14 +31,77 @@ const separator = /["']?(?:[ \t]*[:=：#][ \t]*|[ \t]+)["']?/;
 const orderMarker = /(?<![\w-])order[ \t]*#[ \t]*|订单(?:号|编号)/;
 const numericMetadata = String.raw`(?:(?:${field})${separator.source}|${orderMarker.source})\d{10,11}`;
 
+// Match the value only, so password fields with different names or quoting
+// share a stable placeholder. Keep quoted escapes and spaces inside the value.
+const passwordKey = /(?:(?<![a-z0-9])(?:(?:pg|db|user|old|new|current|confirm)?password|passwd|passphrase|pwd)|密码)["'”’]?[ \t]*/;
+const passwordReference = /(?:\*{3,}|\$\{[\w.-]+\}|process\.env\.\w+|\[(?:redacted|password_(?:\d+|[a-f0-9]{12}))\]|<redacted>)/;
+// Skip a shell's PWD=/home/... but keep ;Pwd=/... in a connection string.
+const notDirectory = /(?!(?<=(?:^|(?<!;[ \t]*)\s)pwd=["']?)(?:[a-z]:)?[\\/])/;
+const barePassword = /(?:[^\s"'&,;，；。、“”‘’<>]|&(?![\w.-]+=))+/;
+// In ODBC and JDBC properties, braces can enclose semicolons and }} escapes a literal }.
+const bracedContents = /(?:[^}\r\n]|\}\})+/;
+
+function passwordRules(): Rule[] {
+  const start = (quote: string) => String.raw`(?<=${passwordKey.source}[:=：][ \t]*${quote})${notDirectory.source}`;
+  const quoted = (open: string, contents: RegExp, close = open): Rule => ({
+    category: 'PASSWORD',
+    pattern: new RegExp(
+      String.raw`${start(open)}(?!${passwordReference.source}${close})${contents.source}(?=${close})`, 'gi',
+    ),
+  });
+  return [
+    quoted('"', /(?:[^"\\\r\n]|\\[^\r\n]|"")+/),
+    quoted("'", /(?:[^'\\\r\n]|\\[^\r\n]|'')+/),
+    quoted('“', /[^”\r\n]+/, '”'),
+    quoted('‘', /[^’\r\n]+/, '’'),
+    {
+      category: 'PASSWORD',
+      pattern: new RegExp(
+        String.raw`(?<=${passwordKey.source}=[ \t]*\{)(?!${passwordReference.source}\})${bracedContents.source}(?=\})`, 'gi',
+      ),
+    },
+    {
+      category: 'PASSWORD',
+      pattern: new RegExp(
+        String.raw`(?=[^\s="'\[\]{}>])${start('')}` +
+        String.raw`(?!(?<=:[ \t]*)(?:string|str)(?=[ \t]*[;,\r\n}]))` +
+        String.raw`(?!(?:${passwordReference.source}|null|true|false)(?=$|[\s,;&}\]]))` +
+        barePassword.source,
+        'gi',
+      ),
+    },
+  ];
+}
+
+// A scheme and host alone are common in docs and local development. Require
+// a password in userinfo (including Redis's empty username) or in the options.
+const databaseScheme = /(?<![\w+.-])(?:jdbc:)?(?:(?:postgres(?:ql)?|mysql|mariadb|mssql)(?:\+[a-z]\w*)?|mongodb(?:\+srv)?|rediss?|sqlserver):\/\//;
+const databaseUser = /[^\s"'@:\/?#,;<>]+/;
+const databaseLogin = String.raw`(?:${databaseUser.source})?:(?!${passwordReference.source}@)[^\s"'/?<>]+@`;
+const databaseHost = /(?:\[[a-f0-9:.]+\]|[\w-]+(?:\.[\w-]+)*)(?::\d+)?/;
+const databaseHosts = String.raw`${databaseHost.source}(?:,${databaseHost.source}(?![\w.:=-]))*`;
+const databaseTail = /[^\s"'`<>(),;，。；、！？（）{}\[\]]*/;
+const databasePath = String.raw`(?:[/?#]${databaseTail.source}(?<!\.))?`;
+const passwordOption = String.raw`(?:password|passwd|pwd)=(?!${passwordReference.source}(?:$|[\s"'&;#,]))[^\s"'&;#,<>]`;
+// A semicolon normally ends the URI. JDBC properties such as
+// ;user=demo;password=fake;encrypt=true form a separate option syntax.
+const properties = String.raw`(?:;[\w.-]+=(?:\{${bracedContents.source}\}|${databaseTail.source}))*`;
+const databaseUrl = databaseScheme.source + '(?:' + [
+  String.raw`${databaseLogin}${databaseHosts}${databasePath}`,
+  String.raw`(?:${databaseUser.source}@)?${databaseHosts}(?=[/?])(?=${databaseTail.source}[?&]${passwordOption})${databasePath}`,
+  String.raw`${databaseHosts}(?=${properties};${passwordOption})${properties}`,
+].join('|') + ')';
+
 /** Build a fresh set of built-in and optional custom rules for a local scan. */
 export function compileRules(customPatterns: readonly string[] = []): Rule[] | InvalidPattern {
   if (!Array.isArray(customPatterns)) {
     return { code: 'INVALID_PATTERN', message: 'Expected an array of regular expressions.', retryable: false };
   }
-  // Each call gets independent global regexes. A match never includes the field
-  // name, surrounding quotes or the HTTP authorization scheme.
+  // Each call gets independent global regexes. On equal starts, prefer the
+  // whole credential to a token, email or phone that happens to be its value.
   const rules: Rule[] = [
+    { category: 'DATABASE_URL', pattern: new RegExp(databaseUrl, 'gi') },
+    ...passwordRules(),
     {
       category: 'EMAIL',
       pattern: /(?<![a-z0-9._%+-])[a-z0-9_%+-][a-z0-9._%+'-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?![a-z0-9_-])/gi,

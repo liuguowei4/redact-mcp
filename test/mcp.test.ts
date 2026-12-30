@@ -44,7 +44,12 @@ it('advertises redact_text, handles invalid patterns and isolates placeholders p
           required: ['text'],
           properties: { customPatterns: { type: 'array' }, stablePlaceholders: { type: 'boolean' } },
         },
-        outputSchema: { properties: { redactedText: { type: 'string' } } },
+        outputSchema: {
+          properties: {
+            redactedText: { type: 'string' },
+            categories: { items: { enum: expect.arrayContaining(['PASSWORD', 'DATABASE_URL']) } },
+          },
+        },
       }],
     });
 
@@ -81,6 +86,18 @@ it('advertises redact_text, handles invalid patterns and isolates placeholders p
       });
       expect(JSON.stringify(reply)).not.toContain('@example.com');
     }
+
+    const credentials = await request(8, 'tools/call', {
+      name: 'redact_text',
+      arguments: { text: 'password=demo!42 postgresql://demo:fake@db.example.test/app' },
+    });
+    expect(credentials.isError).not.toBe(true);
+    expect(credentials.content).toEqual([{ type: 'text', text: 'Redacted 2 matches (PASSWORD, DATABASE_URL).' }]);
+    expect(credentials.structuredContent).toStrictEqual({
+      redactedText: 'password=[PASSWORD_1] [DATABASE_URL_1]',
+      findingsCount: 2, categories: ['PASSWORD', 'DATABASE_URL'], retryable: false,
+    });
+    expect(JSON.stringify(credentials)).not.toMatch(/demo!42|demo:fake|db\.example\.test/);
   } finally {
     await handle.close();
     lines.close();

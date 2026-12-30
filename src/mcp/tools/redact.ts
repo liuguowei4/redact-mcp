@@ -22,7 +22,7 @@ const outputSchema = z.object({
 
 export function registerRedactTool(server: McpServer): void {
   server.registerTool('redact_text', {
-    description: 'Redact email addresses, phone numbers, tokens, Chinese ID numbers and custom matches locally.',
+    description: 'Redact emails, phone numbers, tokens, passwords, database URLs with passwords, Chinese ID numbers and custom matches locally.',
     inputSchema,
     outputSchema,
     annotations: { readOnlyHint: true, openWorldHint: false },

@@ -69,6 +69,17 @@ describe('CLI', () => {
     });
   });
 
+  it('reports password and database URL findings without echoing credentials in a dry run', async () => {
+    const result = await run(['--dry-run', '--json'], [
+      Buffer.from('password=demo!42 postgresql://demo:fake@db.example.test/app'),
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toStrictEqual({
+      findingsCount: 2, categories: ['PASSWORD', 'DATABASE_URL'], retryable: false,
+    });
+  });
+
   it('omits all text in a JSON dry run', async () => {
     const result = await run(['--dry-run', '--json', 'private me@example.org 13800138000']);
     expect(result.exitCode).toBe(0);

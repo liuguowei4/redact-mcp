@@ -63,6 +63,21 @@ All rules scan the original text. Overlapping spans count once, using the catego
 
 Review the output before sharing. Patterns can miss secrets or match ordinary numbers. Masking reveals part of each value, and short unsalted hashes permit correlation and guessing.
 
+### Passwords and database connections
+
+The SDK, CLI and MCP server apply both rules by default. Each row shows a separate call in `placeholder` mode.
+
+| Before | After |
+| --- | --- |
+| `{"password":"demo phrase","role":"reader"}` | `{"password":"[PASSWORD_1]","role":"reader"}` |
+| `Server=db.test;Password=demo42;Database=shop` | `Server=db.test;Password=[PASSWORD_1];Database=shop` |
+| `DATABASE_URL=postgresql://demo:fake@db.test/shop?sslmode=require` | `DATABASE_URL=[DATABASE_URL_1]` |
+
+- `PASSWORD` replaces only the value assigned with `=`, `:` or `：` to a field such as `password`, `passwd`, `pwd`, `passphrase`, `DB_PASSWORD` or `密码`. It keeps the field name and quotes. Use quotes for values containing spaces, commas or semicolons. ODBC values such as `Pwd={demo;42}` also keep their braces.
+- `DATABASE_URL` replaces the whole URI when it finds a password in the login, query or JDBC properties. Examples include `redis://:demo@cache.test/0` and `jdbc:mysql://db.test/shop?password=demo42`. Supported schemes include PostgreSQL (`postgres`, `postgresql`), MySQL, MariaDB, MongoDB (including `mongodb+srv`), Redis (including `rediss`) and SQL Server (`mssql`, `sqlserver`).
+
+The rules skip common references like `password=${DB_PASSWORD}` and working directories like `PWD=/home/demo`. A database address without credentials or an ordinary HTTP(S) URL does not trigger `DATABASE_URL` on its own. Other rules still apply inside it. Review unusual formats and unquoted values before sharing.
+
 ### Stable placeholders
 
 To follow the same person across a conversation, pass the whole transcript in one call. Try this example with a local build.
