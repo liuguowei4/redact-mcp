@@ -5,6 +5,9 @@ import { CATEGORIES, REDACTION_MODES, scrubLocalText } from '../../index.js';
 const inputSchema = z.object({
   text: z.string().describe('Plain text to redact locally.'),
   mode: z.enum(REDACTION_MODES).optional().describe('Defaults to placeholder.'),
+  stablePlaceholders: z.boolean().optional().describe(
+    'In placeholder mode, reuse a label for exact repeats in the same category within this call. Defaults to false.',
+  ),
   customPatterns: z.array(z.string()).optional().describe(
     'Trusted JavaScript regular expression sources without delimiters, evaluated with gu flags.',
   ),

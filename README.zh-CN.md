@@ -44,13 +44,14 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 - 默认向标准输出写入脱敏后的文本。如果文本以短横线开头，在文本参数前加 `--`。
 - `--json` 输出完整 SDK 结果。加上 `--dry-run` 后，普通文本和 JSON 都只输出摘要。
+- `--stable-placeholders` 让同一次输入中重复出现的值[复用同一个占位符](#稳定占位符)。
 - `--pattern` 可多次传入，每次增加一个自定义正则。出错时 CLI 以非零状态码退出，错误写入标准错误流。加上 `--json` 可获得结构化错误。
 
 ## 模式与规则
 
 | 模式 | `alice@example.com` 的输出 | 行为 |
 | --- | --- | --- |
-| `placeholder`（默认） | `[EMAIL_1]` | 按类别分别编号，每次调用从 1 开始，相同内容也逐次计数。 |
+| `placeholder`（默认） | `[EMAIL_1]` | 默认按类别逐次编号，每次调用从 1 开始。 |
 | `mask` | `al*************om` | 首尾各保留两个字符，长度不超过四个字符时全部打码。 |
 | `hash` | `[EMAIL_ff8d9819fc0e]` | 取 SHA-256 摘要的前 12 位十六进制字符，相同值生成相同标记。 |
 
@@ -61,6 +62,23 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 所有规则都扫描原文。重叠区间合并计为一次，类别取起点最靠前的匹配。同一起点优先使用内置规则。`categories` 按首次检出的顺序列出类别并去重。可以调用 `compileRules(customPatterns)` 查看正则或预先校验自定义规则。
 
 正则可能漏检或把普通数字误判为敏感数据，分享前请复核结果。打码模式保留部分原值，未加盐的短哈希可用于关联记录，低熵原值也可能被猜出。
+
+### 稳定占位符
+
+想在多轮对话中辨认同一位联系人，可以一次传入整段对话。用本地构建运行以下示例。
+
+```sh
+node dist/cli.js --stable-placeholders "alice@example.com bob@example.com alice@example.com"
+```
+
+| 设置 | 输出 |
+| --- | --- |
+| 默认 | `[EMAIL_1] [EMAIL_2] [EMAIL_3]` |
+| 启用稳定占位符 | `[EMAIL_1] [EMAIL_2] [EMAIL_1]` |
+
+在 SDK 中调用 `scrubLocalText({ text, stablePlaceholders: true })`。在 MCP 中，将 `"stablePlaceholders": true` 加入 `redact_text` 的调用参数。该可选布尔值默认为 `false`，仅在 `placeholder` 模式下生效，`mask` 和 `hash` 模式会忽略它。
+
+各类别按不同值首次出现的顺序连续编号。只有匹配到的原文完全相同才会复用编号，区分大小写和格式。映射仅在本次调用内有效。`findingsCount` 仍按出现次数统计，因此两种设置下都返回 3。
 
 ## TypeScript SDK
 

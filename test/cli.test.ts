@@ -41,6 +41,34 @@ describe('CLI', () => {
     });
   });
 
+  it('numbers repeated values separately by default', async () => {
+    expect(await run(['a@example.com a@example.com'])).toEqual({
+      stdout: '[EMAIL_1] [EMAIL_2]', stderr: '', exitCode: 0,
+    });
+  });
+
+  it('reuses placeholders across stdin chunks and lines when requested', async () => {
+    const result = await run(['--stable-placeholders', '--pattern', 'CASE-\\d+', '--json'], [
+      Buffer.from('CASE-7 a@example.com\r\nCA'),
+      Buffer.from('SE-7 a@example.com CASE-8'),
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toStrictEqual({
+      redactedText: '[CUSTOM_1] [EMAIL_1]\r\n[CUSTOM_1] [EMAIL_1] [CUSTOM_2]',
+      findingsCount: 5, categories: ['CUSTOM', 'EMAIL'], retryable: false,
+    });
+  });
+
+  it('counts every occurrence without returning text in a stable dry run', async () => {
+    const result = await run(['--stable-placeholders', '--dry-run', '--json', 'a@example.com a@example.com']);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toStrictEqual({
+      findingsCount: 2, categories: ['EMAIL'], retryable: false,
+    });
+  });
+
   it('omits all text in a JSON dry run', async () => {
     const result = await run(['--dry-run', '--json', 'private me@example.org 13800138000']);
     expect(result.exitCode).toBe(0);
@@ -63,6 +91,7 @@ describe('CLI', () => {
   it.each([
     { args: ['--mode', 'private-mode'], code: 'INVALID_ARGS' },
     { args: ['--private-option'], code: 'INVALID_ARGS' },
+    { args: ['--stable-placeholders=private-value'], code: 'INVALID_ARGS' },
     { args: ['--mcp'], code: 'INVALID_ARGS' },
     { args: ['--pattern', '[private-pattern'], code: 'INVALID_PATTERN' },
   ])('reports $code to stderr without echoing arguments ($args)', async ({ args, code }) => {

@@ -44,13 +44,14 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 - By default stdout contains the redacted text. Use `--` before input that starts with a dash.
 - `--json` prints the full SDK result. `--dry-run` limits either output format to a summary.
+- `--stable-placeholders` [reuses a label for repeated values](#stable-placeholders) within one input.
 - `--pattern` adds a custom regex and can be repeated. Errors go to stderr with a nonzero exit code. Add `--json` for machine-readable errors.
 
 ## Modes and rules
 
 | Mode | Result for `alice@example.com` | Behavior |
 | --- | --- | --- |
-| `placeholder` (default) | `[EMAIL_1]` | Counts occurrences separately for each category, starting at 1 on each call. |
+| `placeholder` (default) | `[EMAIL_1]` | By default, numbers each occurrence separately within its category, starting at 1 on each call. |
 | `mask` | `al*************om` | Keeps two characters at each end. Hides matches of four characters or fewer in full. |
 | `hash` | `[EMAIL_ff8d9819fc0e]` | Uses the first 12 hex digits of SHA-256. Equal values produce equal labels. |
 
@@ -61,6 +62,23 @@ The phone rule skips 10 or 11 consecutive digits immediately after a recognized 
 All rules scan the original text. Overlapping spans count once, using the category of the earliest match. Built-ins take priority over custom rules at the same position. `categories` lists distinct categories in first-seen order. To inspect the regexes or validate custom rules before scanning, call `compileRules(customPatterns)`.
 
 Review the output before sharing. Patterns can miss secrets or match ordinary numbers. Masking reveals part of each value, and short unsalted hashes permit correlation and guessing.
+
+### Stable placeholders
+
+To follow the same person across a conversation, pass the whole transcript in one call. Try this example with a local build.
+
+```sh
+node dist/cli.js --stable-placeholders "alice@example.com bob@example.com alice@example.com"
+```
+
+| Setting | Output |
+| --- | --- |
+| Default | `[EMAIL_1] [EMAIL_2] [EMAIL_3]` |
+| Stable placeholders | `[EMAIL_1] [EMAIL_2] [EMAIL_1]` |
+
+In the SDK, call `scrubLocalText({ text, stablePlaceholders: true })`. In MCP, include `"stablePlaceholders": true` in the arguments to `redact_text`. This optional boolean defaults to `false` and only affects `placeholder` mode. Both `mask` and `hash` ignore it.
+
+Each category numbers distinct values in order of first appearance. Matches must be identical, including case and formatting. The mapping lasts only for that call. `findingsCount` counts every occurrence, so both examples report 3.
 
 ## TypeScript SDK
 

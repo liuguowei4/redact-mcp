@@ -148,6 +148,7 @@ describe('redaction modes', () => {
     };
     expect(scrubLocalText({ text })).toStrictEqual(expected);
     expect(scrubLocalText({ text, mode: 'placeholder' })).toStrictEqual(expected);
+    expect(scrubLocalText({ text, stablePlaceholders: false })).toStrictEqual(expected);
   });
 
   it('masks the middle of long matches and hides short matches entirely', () => {
@@ -172,6 +173,59 @@ describe('redaction modes', () => {
       findingsCount: 3,
       categories: ['EMAIL'],
       retryable: false,
+    });
+  });
+});
+
+describe('stable placeholders', () => {
+  it('numbers distinct values in order, counts occurrences and resets on the next call', () => {
+    const first = 'a@example.com a@example.com\r\nb@example.com a@example.com c@example.com';
+    expect(scrubLocalText({ text: first, stablePlaceholders: true })).toStrictEqual({
+      redactedText: '[EMAIL_1] [EMAIL_1]\r\n[EMAIL_2] [EMAIL_1] [EMAIL_3]',
+      findingsCount: 5, categories: ['EMAIL'], retryable: false,
+    });
+    expect(scrubLocalText({ text: 'c@example.com', stablePlaceholders: true })).toStrictEqual({
+      redactedText: '[EMAIL_1]', findingsCount: 1, categories: ['EMAIL'], retryable: false,
+    });
+  });
+
+  it('keeps separate numbering for the same digits in different categories', () => {
+    const text = '13912345678 token=13800138000 13800138000 Bearer 13800138000 13912345678';
+    expect(scrubLocalText({ text, mode: 'placeholder', stablePlaceholders: true })).toStrictEqual({
+      redactedText: '[PHONE_1] token=[TOKEN_1] [PHONE_2] Bearer [TOKEN_1] [PHONE_1]',
+      findingsCount: 5, categories: ['PHONE', 'TOKEN'], retryable: false,
+    });
+  });
+
+  it('compares the exact text including case and number formatting', () => {
+    const text = 'A@example.com a@example.com A@example.com 13800138000 138-0013-8000 13800138000';
+    expect(scrubLocalText({ text, stablePlaceholders: true })).toStrictEqual({
+      redactedText: '[EMAIL_1] [EMAIL_2] [EMAIL_1] [PHONE_1] [PHONE_2] [PHONE_1]',
+      findingsCount: 6, categories: ['EMAIL', 'PHONE'], retryable: false,
+    });
+  });
+
+  it('compares complete spans after merging overlapping custom matches', () => {
+    expect(scrubLocalText({
+      text: 'abcdef abcxyz abcdef',
+      customPatterns: ['abc', 'cdef', 'cxyz'],
+      stablePlaceholders: true,
+    })).toStrictEqual({
+      redactedText: '[CUSTOM_1] [CUSTOM_2] [CUSTOM_1]',
+      findingsCount: 3, categories: ['CUSTOM'], retryable: false,
+    });
+  });
+
+  it.each(['mask', 'hash'] as const)('leaves %s mode unchanged', (mode) => {
+    const text = 'alice@example.com alice@example.com';
+    expect(scrubLocalText({ text, mode, stablePlaceholders: true }))
+      .toStrictEqual(scrubLocalText({ text, mode }));
+  });
+
+  it('rejects invalid option types without echoing the value', () => {
+    const input = { text: 'a@example.com', stablePlaceholders: 'private-value' };
+    expect(scrubLocalText(input as unknown as Parameters<typeof scrubLocalText>[0])).toStrictEqual({
+      code: 'INVALID_INPUT', message: 'Expected stablePlaceholders to be a boolean.', retryable: false,
     });
   });
 });

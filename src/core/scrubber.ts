@@ -7,6 +7,8 @@ export type RedactionMode = (typeof REDACTION_MODES)[number];
 export interface ScrubInput {
   text: string;
   mode?: RedactionMode | undefined;
+  /** Reuse a placeholder for exact repeats in the same category and call. Defaults to false. */
+  stablePlaceholders?: boolean | undefined;
   /** Trusted JavaScript regex sources, matched globally in Unicode mode. */
   customPatterns?: readonly string[] | undefined;
 }
@@ -82,9 +84,12 @@ export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
   if (!input || typeof input.text !== 'string') {
     return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
   }
-  const { text, mode = 'placeholder', customPatterns = [] } = input;
+  const { text, mode = 'placeholder', stablePlaceholders = false, customPatterns = [] } = input;
   if (!REDACTION_MODES.includes(mode)) {
     return { code: 'INVALID_INPUT', message: 'Expected placeholder, mask or hash mode.', retryable: false };
+  }
+  if (typeof stablePlaceholders !== 'boolean') {
+    return { code: 'INVALID_INPUT', message: 'Expected stablePlaceholders to be a boolean.', retryable: false };
   }
   if (!Array.isArray(customPatterns) || customPatterns.some((source) => typeof source !== 'string')) {
     return { code: 'INVALID_INPUT', message: 'Expected customPatterns to be an array of strings.', retryable: false };
@@ -95,20 +100,31 @@ export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
   const findings = scan(text, rules);
   if ('code' in findings) return findings;
 
-  const counts = new Map<Category, number>();
+  const reuse = mode === 'placeholder' && stablePlaceholders;
+  const numbering = new Map<Category, { next: number; seen?: Map<string, number> }>();
   const output: string[] = [];
   let offset = 0;
   for (const { start, end, category } of findings) {
-    const ordinal = (counts.get(category) ?? 0) + 1;
-    counts.set(category, ordinal);
-    output.push(text.slice(offset, start), replaceValue(text.slice(start, end), category, ordinal, mode));
+    const value = text.slice(start, end);
+    let group = numbering.get(category);
+    if (!group) {
+      group = { next: 1 };
+      if (reuse) group.seen = new Map();
+      numbering.set(category, group);
+    }
+    let ordinal = group.seen?.get(value);
+    if (ordinal === undefined) {
+      ordinal = group.next++;
+      group.seen?.set(value, ordinal);
+    }
+    output.push(text.slice(offset, start), replaceValue(value, category, ordinal, mode));
     offset = end;
   }
   output.push(text.slice(offset));
   return {
     redactedText: output.join(''),
     findingsCount: findings.length,
-    categories: [...counts.keys()],
+    categories: [...numbering.keys()],
     retryable: false,
   };
 }

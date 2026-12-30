@@ -5,7 +5,7 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { expect, it } from 'vitest';
 import { registerRedactTool } from '../src/mcp/tools/redact.js';
 
-it('advertises redact_text over stdio and keeps serving after an invalid pattern', async () => {
+it('advertises redact_text, handles invalid patterns and isolates placeholders per stdio call', async () => {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const lines = createInterface({ input: stdout });
@@ -40,7 +40,10 @@ it('advertises redact_text over stdio and keeps serving after an invalid pattern
     expect(await request(2, 'tools/list', {})).toMatchObject({
       tools: [{
         name: 'redact_text',
-        inputSchema: { required: ['text'], properties: { customPatterns: { type: 'array' } } },
+        inputSchema: {
+          required: ['text'],
+          properties: { customPatterns: { type: 'array' }, stablePlaceholders: { type: 'boolean' } },
+        },
         outputSchema: { properties: { redactedText: { type: 'string' } } },
       }],
     });
@@ -62,6 +65,22 @@ it('advertises redact_text over stdio and keeps serving after an invalid pattern
       redactedText: '[EMAIL_1]', findingsCount: 1, categories: ['EMAIL'], retryable: false,
     });
     expect(JSON.stringify(result)).not.toContain(text);
+
+    const repeated = 'alice@example.com bob@example.com alice@example.com';
+    const reversed = 'bob@example.com alice@example.com bob@example.com';
+    for (const [id, args, redactedText] of [
+      [5, { text: repeated }, '[EMAIL_1] [EMAIL_2] [EMAIL_3]'],
+      [6, { text: repeated, stablePlaceholders: true }, '[EMAIL_1] [EMAIL_2] [EMAIL_1]'],
+      [7, { text: reversed, stablePlaceholders: true }, '[EMAIL_1] [EMAIL_2] [EMAIL_1]'],
+    ] as const) {
+      const reply = await request(id, 'tools/call', { name: 'redact_text', arguments: args });
+      expect(reply.isError).not.toBe(true);
+      expect(reply.content).toEqual([{ type: 'text', text: 'Redacted 3 matches (EMAIL).' }]);
+      expect(reply.structuredContent).toStrictEqual({
+        redactedText, findingsCount: 3, categories: ['EMAIL'], retryable: false,
+      });
+      expect(JSON.stringify(reply)).not.toContain('@example.com');
+    }
   } finally {
     await handle.close();
     lines.close();

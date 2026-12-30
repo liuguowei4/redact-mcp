@@ -9,12 +9,13 @@ const help = `Usage: redact-mcp [options] [--] [text]
 
 Read UTF-8 from stdin when text is omitted. Prefer stdin for sensitive data.
 
-  --mode <mode>       placeholder (default), mask, or hash
-  --pattern <regex>   Add a custom pattern (repeatable)
-  --dry-run           Report counts and categories only
-  --json              Print machine-readable results
-  --mcp               Start the stdio MCP server
-  -h, --help          Show this help
+  --mode <mode>          placeholder (default), mask, or hash
+  --stable-placeholders  Reuse placeholders for exact repeats within this input
+  --pattern <regex>      Add a custom pattern (repeatable)
+  --dry-run              Report counts and categories only
+  --json                 Print machine-readable results
+  --mcp                  Start the stdio MCP server
+  -h, --help             Show this help
 `;
 
 function fail(code: string, message: string, json: boolean) {
@@ -31,6 +32,7 @@ async function main(args: string[]) {
       allowPositionals: true,
       options: {
         mode: { type: 'string' },
+        'stable-placeholders': { type: 'boolean' },
         pattern: { type: 'string', multiple: true },
         'dry-run': { type: 'boolean' },
         json: { type: 'boolean' },
@@ -64,7 +66,12 @@ async function main(args: string[]) {
   const text = positionals.length > 0
     ? positionals.join(' ')
     : (await buffer(process.stdin)).toString('utf8');
-  const result = scrubLocalText({ text, mode, customPatterns: values.pattern ?? [] });
+  const result = scrubLocalText({
+    text,
+    mode,
+    stablePlaceholders: values['stable-placeholders'],
+    customPatterns: values.pattern ?? [],
+  });
   if ('code' in result) {
     return fail(result.code, result.message, json);
   }
