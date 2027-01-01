@@ -60,10 +60,10 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 
 该选项只改变退出码。普通脱敏、`--dry-run`、`--json` 和 `--include-summary` 的输出保持不变，命中时不会额外输出错误消息。
 
-在 CI 中建议搭配 `--dry-run`，避免将原文或脱敏文本写入日志。npm 上的 `0.2.0` 尚不支持该选项，请使用本地构建运行以下 PowerShell 示例。
+从 `0.3.0` 起，CLI 支持 `--fail-on-findings`。在 CI 中建议搭配 `--dry-run`，避免将原文或脱敏文本写入日志。
 
 ```powershell
-node dist/cli.js --fail-on-findings --dry-run --json "alice@example.com"
+npx redact-mcp --fail-on-findings --dry-run --json "alice@example.com"
 $LASTEXITCODE  # 2
 ```
 
@@ -117,10 +117,10 @@ node dist/cli.js --stable-placeholders "alice@example.com bob@example.com alice@
 
 ### 分类命中统计
 
-使用 `--include-summary` 查看各类别的命中次数。npm 上的 `0.2.0` 尚未提供此选项，请用本地构建运行以下示例。
+从 `0.3.0` 起，可使用 `--include-summary` 查看各类别的命中次数。
 
 ```sh
-node dist/cli.js --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
+npx redact-mcp --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
 ```
 
 ```json
@@ -158,7 +158,13 @@ if ('code' in result) {
 
 ### `scanLocalText`
 
-只需统计命中情况时，使用 `scanLocalText`，无需生成脱敏文本。npm 上的 `0.2.0` 尚未导出此函数。要体验本地构建，请运行 `npm run build`，将下方示例保存为仓库根目录下的 `scan.mjs`，再运行 `node scan.mjs`。这样就能通过包名导入本地构建。
+从 `0.3.0` 起，SDK 导出 `scanLocalText`，可直接统计命中情况，无需生成脱敏文本。
+
+```sh
+npm install redact-mcp@0.3.0
+```
+
+将以下示例保存为项目中的 `scan.mjs`，然后运行 `node scan.mjs`。
 
 ```js
 import { scanLocalText } from 'redact-mcp';

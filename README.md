@@ -60,10 +60,10 @@ By default, a successful run exits with `0` even when it finds sensitive data. E
 
 The flag changes only the exit code. Redaction, `--dry-run`, `--json` and `--include-summary` keep their usual output. Matches add no error message.
 
-In CI, use `--dry-run` to keep input and redacted text out of logs. Try this PowerShell example with a local build. The npm release `0.2.0` does not support the flag.
+The CLI supports `--fail-on-findings` starting with `0.3.0`. In CI, pair it with `--dry-run` to keep input and redacted text out of logs.
 
 ```powershell
-node dist/cli.js --fail-on-findings --dry-run --json "alice@example.com"
+npx redact-mcp --fail-on-findings --dry-run --json "alice@example.com"
 $LASTEXITCODE  # 2
 ```
 
@@ -117,10 +117,10 @@ Each category numbers distinct values in order of first appearance. Matches must
 
 ### Counts by category
 
-Use `--include-summary` to see how many times each category occurs. Run this example with a local build. Version `0.2.0` on npm does not support this option.
+Starting with `0.3.0`, use `--include-summary` to see how many matches each category has.
 
 ```sh
-node dist/cli.js --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
+npx redact-mcp --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
 ```
 
 ```json
@@ -158,7 +158,13 @@ By default, success returns `{ redactedText, findingsCount, categories, retryabl
 
 ### `scanLocalText`
 
-Use `scanLocalText` to count matches without generating redacted text. The npm release `0.2.0` does not export this function. To try the local build, run `npm run build` and save the example as `scan.mjs` in the repository root. Run `node scan.mjs` there to import the local package by name.
+Starting with `0.3.0`, the SDK exports `scanLocalText` to count matches without generating redacted text.
+
+```sh
+npm install redact-mcp@0.3.0
+```
+
+Save the example below as `scan.mjs` in your project and run `node scan.mjs`.
 
 ```js
 import { scanLocalText } from 'redact-mcp';
