@@ -2,7 +2,8 @@
 import process from 'node:process';
 import { buffer } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
-import { REDACTION_MODES, scrubLocalText } from './index.js';
+import { formatSummary } from './format-summary.js';
+import { REDACTION_MODES, scanLocalText, scrubLocalText } from './index.js';
 
 const help = `Usage: redact-mcp [options] [--] [text]
        redact-mcp --mcp
@@ -11,6 +12,7 @@ Read UTF-8 from stdin when text is omitted. Prefer stdin for sensitive data.
 
   --mode <mode>          placeholder (default), mask, or hash
   --stable-placeholders  Reuse placeholders for exact repeats within this input
+  --include-summary      Include counts by category (stderr for plain redaction)
   --pattern <regex>      Add a custom pattern (repeatable)
   --dry-run              Report counts and categories only
   --json                 Print machine-readable results
@@ -33,6 +35,7 @@ async function main(args: string[]) {
       options: {
         mode: { type: 'string' },
         'stable-placeholders': { type: 'boolean' },
+        'include-summary': { type: 'boolean' },
         pattern: { type: 'string', multiple: true },
         'dry-run': { type: 'boolean' },
         json: { type: 'boolean' },
@@ -66,25 +69,33 @@ async function main(args: string[]) {
   const text = positionals.length > 0
     ? positionals.join(' ')
     : (await buffer(process.stdin)).toString('utf8');
-  const result = scrubLocalText({
+  const input = {
     text,
+    customPatterns: values.pattern ?? [],
+    includeSummary: values['include-summary'],
+  };
+  if (values['dry-run']) {
+    const result = scanLocalText(input);
+    if ('code' in result) return fail(result.code, result.message, json);
+    const output = json ? JSON.stringify({ ...result, retryable: false }) : formatSummary('Found', result);
+    process.stdout.write(output + '\n');
+    return;
+  }
+
+  const result = scrubLocalText({
+    ...input,
     mode,
     stablePlaceholders: values['stable-placeholders'],
-    customPatterns: values.pattern ?? [],
   });
   if ('code' in result) {
     return fail(result.code, result.message, json);
   }
 
-  const { findingsCount, categories, retryable } = result;
   if (json) {
-    const data = values['dry-run'] ? { findingsCount, categories, retryable } : result;
-    process.stdout.write(JSON.stringify(data) + '\n');
-  } else if (values['dry-run']) {
-    const details = categories.length ? ` (${categories.join(', ')})` : '';
-    process.stdout.write(`Found ${findingsCount} ${findingsCount === 1 ? 'match' : 'matches'}${details}.\n`);
+    process.stdout.write(JSON.stringify(result) + '\n');
   } else {
     process.stdout.write(result.redactedText);
+    if (input.includeSummary) process.stderr.write(formatSummary('Redacted', result) + '\n');
   }
 }
 

@@ -45,6 +45,7 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 - 默认向标准输出写入脱敏后的文本。如果文本以短横线开头，在文本参数前加 `--`。
 - `--json` 输出完整 SDK 结果。加上 `--dry-run` 后，普通文本和 JSON 都只输出摘要。
 - `--stable-placeholders` 让同一次输入中重复出现的值[复用同一个占位符](#稳定占位符)。
+- `--include-summary` 在结果中增加[分类命中统计](#分类命中统计)。
 - `--pattern` 可多次传入，每次增加一个自定义正则。出错时 CLI 以非零状态码退出，错误写入标准错误流。加上 `--json` 可获得结构化错误。
 
 ## 模式与规则
@@ -95,6 +96,22 @@ node dist/cli.js --stable-placeholders "alice@example.com bob@example.com alice@
 
 各类别按不同值首次出现的顺序连续编号。只有匹配到的原文完全相同才会复用编号，区分大小写和格式。映射仅在本次调用内有效。`findingsCount` 仍按出现次数统计，因此两种设置下都返回 3。
 
+### 分类命中统计
+
+使用 `--include-summary` 查看各类别的命中次数。npm 上的 `0.2.0` 尚未提供此选项，请用本地构建运行以下示例。
+
+```sh
+node dist/cli.js --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
+```
+
+```json
+{"findingsCount":3,"categories":["EMAIL","PHONE"],"categoryCounts":{"EMAIL":2,"PHONE":1},"retryable":false}
+```
+
+默认关闭（`false`），结果中不含 `categoryCounts`。启用后，`categoryCounts` 按首次出现顺序列出命中的类别，零命中时为 `{}`。重叠区间合并计为一次，重复值逐次计数，即使复用了稳定占位符也一样。各类别的计数之和等于 `findingsCount`。
+
+启用后，CLI 的普通 JSON 和干跑 JSON 输出以及 MCP 的 `structuredContent` 都包含分类统计。纯文本干跑向标准输出写入 `Found 3 matches (EMAIL=2, PHONE=1).`。纯文本脱敏向标准错误流写入 `Redacted 3 matches (EMAIL=2, PHONE=1).`，标准输出仍只包含脱敏文本。MCP 的文本摘要采用相同格式。
+
 ## TypeScript SDK
 
 使用 `npm install redact-mcp` 安装。ESM 入口导出同步纯函数及其类型，核心引擎只使用 Node.js 内置模块。
@@ -118,7 +135,7 @@ if ('code' in result) {
 }
 ```
 
-成功时返回 `{ redactedText, findingsCount, categories, retryable: false }`。
+默认情况下，成功时返回 `{ redactedText, findingsCount, categories, retryable: false }`。
 
 ### `scanLocalText`
 
@@ -139,7 +156,9 @@ if ('code' in result) {
 }
 ```
 
-`ScanInput` 中的 `text` 为必填项，`customPatterns` 为可选项。成功时，`ScanResult` 仅含 `findingsCount` 和 `categories`，不包含原文、命中片段或脱敏文本。计数规则与 `scrubLocalText` 和 MCP 的 `scan_text` 一致，重叠的匹配合并计为一次，重复出现的值逐次计数，类别按首次命中顺序列出并去重。
+`ScanInput` 中的 `text` 为必填项，`customPatterns` 和 `includeSummary` 为可选项。默认情况下，成功时 `ScanResult` 仅含 `findingsCount` 和 `categories`。扫描结果始终不包含原文、命中片段或脱敏文本。
+
+两个 SDK 函数都支持 `includeSummary: true`，在成功结果中加入 [`categoryCounts`](#分类命中统计)，例如 `scanLocalText({ text, includeSummary: true })`。导出的 `CategoryCounts` 类型为 `Partial<Record<Category, number>>`。确认调用成功后，可用 `result.categoryCounts?.EMAIL ?? 0` 读取邮箱命中次数，缺失时取 0。
 
 ### 错误处理与自定义规则
 
@@ -162,6 +181,8 @@ if ('code' in result) {
 }
 ```
 
+在 `redact_text` 或 `scan_text` 的调用参数中加入 `"includeSummary": true`，即可获取[分类命中统计](#分类命中统计)。
+
 ### `redact_text`
 
 `redact_text` 工具接受与 `scrubLocalText` 相同的输入字段。成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。
@@ -172,7 +193,7 @@ if ('code' in result) {
 
 ### `scan_text`
 
-只需命中数量和类别时，使用 `scan_text`。`text` 为必填项，`customPatterns` 为可选项。计数规则与 `redact_text` 一致，重叠的匹配合并计为一次，重复出现的值逐次计数，类别按首次命中顺序列出并去重。
+只需统计信息时，使用 `scan_text`。它接受与 `scanLocalText` 相同的字段。
 
 ```json
 {"text":"联系 alice@example.com 处理 CASE-42","customPatterns":["CASE-\\d+"]}

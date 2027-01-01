@@ -1,11 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { scanLocalText } from '../../index.js';
-import { customPatternsSchema, findingFields, summary, toolError } from './shared.js';
+import { customPatternsSchema, findingFields, includeSummarySchema, summary, toolError } from './shared.js';
 
 const inputSchema = z.object({
   text: z.string().describe('Plain text to scan locally.'),
   customPatterns: customPatternsSchema,
+  includeSummary: includeSummarySchema,
 });
 
 const outputSchema = z.strictObject(findingFields);
@@ -20,10 +21,9 @@ export function registerScanTool(server: McpServer): void {
     const result = scanLocalText(input);
     if ('code' in result) return toolError(result);
 
-    const { findingsCount, categories } = result;
     return {
       content: summary('Found', result),
-      structuredContent: { findingsCount, categories },
+      structuredContent: result,
     };
   });
 }

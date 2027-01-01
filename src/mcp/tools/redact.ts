@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { REDACTION_MODES, scrubLocalText } from '../../index.js';
-import { customPatternsSchema, findingFields, summary, toolError } from './shared.js';
+import { customPatternsSchema, findingFields, includeSummarySchema, summary, toolError } from './shared.js';
 
 const inputSchema = z.object({
   text: z.string().describe('Plain text to redact locally.'),
@@ -10,6 +10,7 @@ const inputSchema = z.object({
     'In placeholder mode, reuse a label for exact repeats in the same category within this call. Defaults to false.',
   ),
   customPatterns: customPatternsSchema,
+  includeSummary: includeSummarySchema,
 });
 
 const outputSchema = z.object({

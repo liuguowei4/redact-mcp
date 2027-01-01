@@ -3,6 +3,7 @@ export {
   REDACTION_MODES,
   scanLocalText,
   scrubLocalText,
+  type CategoryCounts,
   type RedactionMode,
   type ScanInput,
   type ScanResult,

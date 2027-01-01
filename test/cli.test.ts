@@ -99,10 +99,50 @@ describe('CLI', () => {
     });
   });
 
+  describe('--include-summary', () => {
+    const input = 'a@example.com 13800138000 a@example.com';
+
+    it('counts every occurrence even when JSON placeholders are reused', async () => {
+      const result = await run(['--json', '--include-summary', '--stable-placeholders', input]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toStrictEqual({
+        redactedText: '[EMAIL_1] [PHONE_1] [EMAIL_1]',
+        findingsCount: 3, categories: ['EMAIL', 'PHONE'], retryable: false,
+        categoryCounts: { EMAIL: 2, PHONE: 1 },
+      });
+    });
+
+    it.each([
+      { text: 'private CASE-7 CASE-7', findingsCount: 2, categories: ['CUSTOM'], categoryCounts: { CUSTOM: 2 } },
+      { text: 'private', findingsCount: 0, categories: [], categoryCounts: {} },
+    ])('returns only statistics for a JSON dry run (%#)', async ({ text, ...stats }) => {
+      const args = ['--dry-run', '--json', '--include-summary', '--pattern', 'CASE-\\d+'];
+      const result = await run(args, [Buffer.from(text)]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toStrictEqual({ ...stats, retryable: false });
+    });
+
+    it('prints only counts to stdout in a plain dry run', async () => {
+      expect(await run(['--dry-run', '--include-summary', input])).toStrictEqual({
+        stdout: 'Found 3 matches (EMAIL=2, PHONE=1).\n', stderr: '', exitCode: 0,
+      });
+    });
+
+    it('keeps the plain redacted output separate from the summary', async () => {
+      expect(await run(['--include-summary', input])).toStrictEqual({
+        stdout: '[EMAIL_1] [PHONE_1] [EMAIL_2]',
+        stderr: 'Redacted 3 matches (EMAIL=2, PHONE=1).\n', exitCode: 0,
+      });
+    });
+  });
+
   it.each([
     { args: ['--mode', 'private-mode'], code: 'INVALID_ARGS' },
     { args: ['--private-option'], code: 'INVALID_ARGS' },
     { args: ['--stable-placeholders=private-value'], code: 'INVALID_ARGS' },
+    { args: ['--include-summary=private-value'], code: 'INVALID_ARGS' },
     { args: ['--mcp'], code: 'INVALID_ARGS' },
     { args: ['--pattern', '[private-pattern'], code: 'INVALID_PATTERN' },
   ])('reports $code to stderr without echoing arguments ($args)', async ({ args, code }) => {

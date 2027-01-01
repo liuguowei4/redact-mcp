@@ -9,14 +9,20 @@ export interface ScrubInput {
   mode?: RedactionMode | undefined;
   /** Reuse a placeholder for exact repeats in the same category and call. Defaults to false. */
   stablePlaceholders?: boolean | undefined;
+  /** Include counts for each detected category. Defaults to false. */
+  includeSummary?: boolean | undefined;
   /** Trusted JavaScript regex sources, matched globally in Unicode mode. */
   customPatterns?: readonly string[] | undefined;
 }
+
+/** Occurrence counts after merging overlaps. Absent categories have no entry. */
+export type CategoryCounts = Partial<Record<Category, number>>;
 
 export type ScrubResult = {
   redactedText: string;
   findingsCount: number;
   categories: Category[];
+  categoryCounts?: CategoryCounts;
   retryable: false;
 };
 
@@ -26,8 +32,8 @@ export type ScrubError = InvalidPattern | {
   retryable: false;
 };
 
-export type ScanInput = Pick<ScrubInput, 'text' | 'customPatterns'>;
-export type ScanResult = Pick<ScrubResult, 'findingsCount' | 'categories'>;
+export type ScanInput = Pick<ScrubInput, 'text' | 'customPatterns' | 'includeSummary'>;
+export type ScanResult = Pick<ScrubResult, 'findingsCount' | 'categories' | 'categoryCounts'>;
 export type ScanError = ScrubError;
 
 interface Finding {
@@ -40,7 +46,14 @@ function invalidText(): ScanError {
   return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
 }
 
-function scan(text: string, customPatterns: readonly string[] = []): Finding[] | ScrubError {
+function scan(
+  text: string,
+  customPatterns: readonly string[] = [],
+  includeSummary = false,
+): { findings: Finding[]; summary: ScanResult } | ScanError {
+  if (typeof includeSummary !== 'boolean') {
+    return { code: 'INVALID_INPUT', message: 'Expected includeSummary to be a boolean.', retryable: false };
+  }
   if (!Array.isArray(customPatterns) || customPatterns.some((source) => typeof source !== 'string')) {
     return { code: 'INVALID_INPUT', message: 'Expected customPatterns to be an array of strings.', retryable: false };
   }
@@ -66,15 +79,23 @@ function scan(text: string, customPatterns: readonly string[] = []): Finding[] |
   // replacing anything, so no suffix leaks or generated labels get rescanned.
   findings.sort((a, b) => a.start - b.start);
   const merged: Finding[] = [];
+  const categories = new Set<Category>();
+  const counts: CategoryCounts | undefined = includeSummary ? {} : undefined;
   for (const finding of findings) {
     const previous = merged.at(-1);
     if (previous && finding.start < previous.end) {
       previous.end = Math.max(previous.end, finding.end);
-    } else {
-      merged.push(finding);
+      continue;
     }
+    // Only a new span counts. Reusing a placeholder later never changes this total.
+    merged.push(finding);
+    const { category } = finding;
+    categories.add(category);
+    if (counts) counts[category] = (counts[category] ?? 0) + 1;
   }
-  return merged;
+  const summary: ScanResult = { findingsCount: merged.length, categories: [...categories] };
+  if (counts) summary.categoryCounts = counts;
+  return { findings: merged, summary };
 }
 
 /**
@@ -84,11 +105,8 @@ function scan(text: string, customPatterns: readonly string[] = []): Finding[] |
 export function scanLocalText(input: ScanInput): ScanResult | ScanError {
   const text = input?.text;
   if (typeof text !== 'string') return invalidText();
-  const findings = scan(text, input.customPatterns);
-  if ('code' in findings) return findings;
-  const categories = new Set<Category>();
-  for (const { category } of findings) categories.add(category);
-  return { findingsCount: findings.length, categories: [...categories] };
+  const result = scan(text, input.customPatterns, input.includeSummary);
+  return 'code' in result ? result : result.summary;
 }
 
 function replaceValue(value: string, category: Category, ordinal: number, mode: RedactionMode): string {
@@ -111,7 +129,7 @@ function replaceValue(value: string, category: Category, ordinal: number, mode: 
 export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
   const text = input?.text;
   if (typeof text !== 'string') return invalidText();
-  const { mode = 'placeholder', stablePlaceholders = false, customPatterns } = input;
+  const { mode = 'placeholder', stablePlaceholders = false, customPatterns, includeSummary } = input;
   if (!REDACTION_MODES.includes(mode)) {
     return { code: 'INVALID_INPUT', message: 'Expected placeholder, mask or hash mode.', retryable: false };
   }
@@ -119,8 +137,9 @@ export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
     return { code: 'INVALID_INPUT', message: 'Expected stablePlaceholders to be a boolean.', retryable: false };
   }
 
-  const findings = scan(text, customPatterns);
-  if ('code' in findings) return findings;
+  const result = scan(text, customPatterns, includeSummary);
+  if ('code' in result) return result;
+  const { findings, summary } = result;
 
   const reuse = mode === 'placeholder' && stablePlaceholders;
   const numbering = new Map<Category, { next: number; seen?: Map<string, number> }>();
@@ -145,8 +164,7 @@ export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
   output.push(text.slice(offset));
   return {
     redactedText: output.join(''),
-    findingsCount: findings.length,
-    categories: [...numbering.keys()],
+    ...summary,
     retryable: false,
   };
 }

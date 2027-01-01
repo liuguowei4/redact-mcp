@@ -75,8 +75,21 @@ it('advertises the original redaction tool and a statistics-only scan tool', asy
       },
     },
   ]);
-  expect(Object.keys(tools[1].inputSchema.properties).sort()).toEqual(['customPatterns', 'text']);
-  expect(Object.keys(tools[1].outputSchema.properties).sort()).toEqual(['categories', 'findingsCount']);
+  for (const { inputSchema, outputSchema } of tools) {
+    expect(inputSchema.properties.includeSummary).toMatchObject({ type: 'boolean' });
+    expect(outputSchema.properties.categoryCounts).toMatchObject({ type: 'object' });
+    expect(outputSchema.required).not.toContain('categoryCounts');
+  }
+  expect(Object.keys(tools[1].inputSchema.properties).sort()).toEqual(['customPatterns', 'includeSummary', 'text']);
+  expect(Object.keys(tools[1].outputSchema.properties).sort()).toEqual(['categories', 'categoryCounts', 'findingsCount']);
+});
+
+it.each(['redact_text', 'scan_text'])('%s rejects invalid includeSummary without echoing values', async (name) => {
+  const client = await connect();
+  const result = await client.call(name, { text: 'private-text', includeSummary: 'private-flag' });
+  expect(result.isError).toBe(true);
+  expect(result).not.toHaveProperty('structuredContent');
+  expect(JSON.stringify(result)).not.toMatch(/private-text|private-flag|redactedText|categoryCounts/);
 });
 
 it.each(['redact_text', 'scan_text'])('%s reports invalid patterns without echoing input', async (name) => {
@@ -179,4 +192,35 @@ it('counts repeated values, merges overlaps and keeps first-seen category order 
     content: [{ type: 'text', text: 'Found 0 matches.' }],
     structuredContent: { findingsCount: 0, categories: [] },
   });
+});
+
+it('reports merged counts in first-seen order even when placeholders are reused', async () => {
+  const client = await connect();
+  const args = {
+    text: 'private 13800138000 alice@example.com alice@example.com',
+    customPatterns: ['alice', '13800138000'],
+    includeSummary: true,
+  };
+  const counts = {
+    findingsCount: 3, categories: ['PHONE', 'EMAIL'], categoryCounts: { PHONE: 1, EMAIL: 2 },
+  };
+  expect(await client.call('scan_text', args)).toStrictEqual({
+    content: [{ type: 'text', text: 'Found 3 matches (PHONE=1, EMAIL=2).' }],
+    structuredContent: counts,
+  });
+  expect(await client.call('redact_text', { ...args, stablePlaceholders: true })).toStrictEqual({
+    content: [{ type: 'text', text: 'Redacted 3 matches (PHONE=1, EMAIL=2).' }],
+    structuredContent: { ...counts, redactedText: 'private [PHONE_1] [EMAIL_1] [EMAIL_1]', retryable: false },
+  });
+});
+
+it.each(['redact_text', 'scan_text'])('%s includes empty counts only when requested', async (name) => {
+  const client = await connect();
+  const defaults = await client.call(name, { text: '' });
+  expect(defaults.structuredContent).not.toHaveProperty('categoryCounts');
+  expect(await client.call(name, { text: '', includeSummary: true })).toStrictEqual({
+    content: [{ type: 'text', text: name === 'scan_text' ? 'Found 0 matches.' : 'Redacted 0 matches.' }],
+    structuredContent: { ...defaults.structuredContent, categoryCounts: {} },
+  });
+  expect(await client.call(name, { text: '', includeSummary: false })).toStrictEqual(defaults);
 });

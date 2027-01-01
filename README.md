@@ -45,6 +45,7 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 - By default stdout contains the redacted text. Use `--` before input that starts with a dash.
 - `--json` prints the full SDK result. `--dry-run` limits either output format to a summary.
 - `--stable-placeholders` [reuses a label for repeated values](#stable-placeholders) within one input.
+- `--include-summary` adds [counts by category](#counts-by-category) to the result.
 - `--pattern` adds a custom regex and can be repeated. Errors go to stderr with a nonzero exit code. Add `--json` for machine-readable errors.
 
 ## Modes and rules
@@ -95,6 +96,22 @@ In the SDK, call `scrubLocalText({ text, stablePlaceholders: true })`. In MCP, i
 
 Each category numbers distinct values in order of first appearance. Matches must be identical, including case and formatting. The mapping lasts only for that call. `findingsCount` counts every occurrence, so both examples report 3.
 
+### Counts by category
+
+Use `--include-summary` to see how many times each category occurs. Run this example with a local build. Version `0.2.0` on npm does not support this option.
+
+```sh
+node dist/cli.js --dry-run --json --include-summary "alice@example.com 13800138000 alice@example.com"
+```
+
+```json
+{"findingsCount":3,"categories":["EMAIL","PHONE"],"categoryCounts":{"EMAIL":2,"PHONE":1},"retryable":false}
+```
+
+By default (`false`), results omit `categoryCounts`. When enabled, `categoryCounts` lists only matched categories in first-seen order and is `{}` for no matches. Overlapping spans count once. Repeated values count each time, even with stable placeholders. The counts add up to `findingsCount`.
+
+Both CLI JSON modes and MCP `structuredContent` include the counts when enabled. A plain dry run prints `Found 3 matches (EMAIL=2, PHONE=1).` to stdout. Plain redaction writes `Redacted 3 matches (EMAIL=2, PHONE=1).` to stderr, keeping stdout for the redacted text. MCP text summaries use the same format.
+
 ## TypeScript SDK
 
 Install with `npm install redact-mcp`. The ESM entry point exports synchronous functions and their TypeScript types. The core uses only Node.js built-ins.
@@ -118,7 +135,7 @@ if ('code' in result) {
 }
 ```
 
-Success returns `{ redactedText, findingsCount, categories, retryable: false }`.
+By default, success returns `{ redactedText, findingsCount, categories, retryable: false }`.
 
 ### `scanLocalText`
 
@@ -139,7 +156,9 @@ if ('code' in result) {
 }
 ```
 
-`ScanInput` requires `text` and accepts optional `customPatterns`. A successful `ScanResult` contains only `findingsCount` and `categories`. It omits the input, matched values and redacted text. As with `scrubLocalText` and MCP's `scan_text`, overlapping matches count once, repeated values count separately and categories appear once in first-seen order.
+`ScanInput` requires `text` and accepts optional `customPatterns` and `includeSummary`. By default, a successful `ScanResult` contains only `findingsCount` and `categories`. It always omits the input, matched values and redacted text.
+
+Both SDK functions accept `includeSummary: true` to add [`categoryCounts`](#counts-by-category) to successful results, for example `scanLocalText({ text, includeSummary: true })`. The exported `CategoryCounts` type is `Partial<Record<Category, number>>`. After checking for errors, use `result.categoryCounts?.EMAIL ?? 0` to read the email count.
 
 ### Errors and custom patterns
 
@@ -162,6 +181,8 @@ Add this entry to a client that supports `mcpServers`. For offline use or to try
 }
 ```
 
+Add `"includeSummary": true` to the arguments of either `redact_text` or `scan_text` to get [counts by category](#counts-by-category).
+
 ### `redact_text`
 
 Call `redact_text` with the same fields as `scrubLocalText`. It returns a text summary in `content` and the full SDK result in `structuredContent`.
@@ -172,7 +193,7 @@ Call `redact_text` with the same fields as `scrubLocalText`. It returns a text s
 
 ### `scan_text`
 
-Use `scan_text` when you only need a count and categories. It requires `text` and accepts optional `customPatterns`. Like `redact_text`, it counts overlapping matches once, counts repeated values separately and lists each category once in order of first appearance.
+Use `scan_text` for statistics only. It accepts the same fields as `scanLocalText`.
 
 ```json
 {"text":"Contact alice@example.com about CASE-42","customPatterns":["CASE-\\d+"]}
