@@ -97,7 +97,9 @@ Each category numbers distinct values in order of first appearance. Matches must
 
 ## TypeScript SDK
 
-Install with `npm install redact-mcp`. The ESM entry point exports a synchronous function and its TypeScript types. The core uses only Node.js built-ins.
+Install with `npm install redact-mcp`. The ESM entry point exports synchronous functions and their TypeScript types. The core uses only Node.js built-ins.
+
+### `scrubLocalText`
 
 ```ts
 import { scrubLocalText, type ScrubInput } from 'redact-mcp';
@@ -116,7 +118,32 @@ if ('code' in result) {
 }
 ```
 
-Success returns `{ redactedText, findingsCount, categories, retryable: false }`. Invalid input or a malformed pattern returns `{ code, message, retryable: false }` with `INVALID_INPUT` or `INVALID_PATTERN`. Error messages omit the submitted text and regex source.
+Success returns `{ redactedText, findingsCount, categories, retryable: false }`.
+
+### `scanLocalText`
+
+Use `scanLocalText` to count matches without generating redacted text. The npm release `0.2.0` does not export this function. To try the local build, run `npm run build` and save the example as `scan.mjs` in the repository root. Run `node scan.mjs` there to import the local package by name.
+
+```js
+import { scanLocalText } from 'redact-mcp';
+
+const result = scanLocalText({
+  text: 'Contact alice@example.com about CASE-42',
+  customPatterns: ['CASE-\\d+'],
+});
+
+if ('code' in result) {
+  console.error(result.code, result.message);
+} else {
+  console.log(result); // { findingsCount: 2, categories: ['EMAIL', 'CUSTOM'] }
+}
+```
+
+`ScanInput` requires `text` and accepts optional `customPatterns`. A successful `ScanResult` contains only `findingsCount` and `categories`. It omits the input, matched values and redacted text. As with `scrubLocalText` and MCP's `scan_text`, overlapping matches count once, repeated values count separately and categories appear once in first-seen order.
+
+### Errors and custom patterns
+
+Both functions return `{ code, message, retryable: false }` for invalid input (`INVALID_INPUT`) or a malformed pattern (`INVALID_PATTERN`). Use `'code' in result` to identify a `ScanError` or `ScrubError`. Error messages omit the submitted text and regex source.
 
 Supply trusted JavaScript regex sources without delimiters. They run globally in Unicode mode (`gu`) and produce `CUSTOM` findings. Empty patterns are invalid and zero-width matches are ignored. Native regex execution has no timeout, so avoid expressions with excessive backtracking.
 
@@ -137,7 +164,7 @@ Add this entry to a client that supports `mcpServers`. For offline use or to try
 
 ### `redact_text`
 
-Call `redact_text` with the same fields as the SDK. It returns a text summary in `content` and the full SDK result in `structuredContent`.
+Call `redact_text` with the same fields as `scrubLocalText`. It returns a text summary in `content` and the full SDK result in `structuredContent`.
 
 ```json
 {"text":"Contact alice@example.com about CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CATEGORIES, type ScrubError, type ScrubResult } from '../../index.js';
+import { CATEGORIES, type ScanResult, type ScrubError } from '../../index.js';
 
 export const customPatternsSchema = z.array(z.string()).optional().describe(
   'Trusted JavaScript regular expression sources without delimiters, evaluated with gu flags.',
@@ -12,7 +12,7 @@ export const findingFields = {
 
 export function summary(
   verb: 'Found' | 'Redacted',
-  { findingsCount, categories }: Pick<ScrubResult, 'findingsCount' | 'categories'>,
+  { findingsCount, categories }: ScanResult,
 ) {
   const details = categories.length ? ` (${categories.join(', ')})` : '';
   const text = `${verb} ${findingsCount} ${findingsCount === 1 ? 'match' : 'matches'}${details}.`;

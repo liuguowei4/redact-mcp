@@ -99,6 +99,8 @@ node dist/cli.js --stable-placeholders "alice@example.com bob@example.com alice@
 
 使用 `npm install redact-mcp` 安装。ESM 入口导出同步纯函数及其类型，核心引擎只使用 Node.js 内置模块。
 
+### `scrubLocalText`
+
 ```ts
 import { scrubLocalText, type ScrubInput } from 'redact-mcp';
 
@@ -116,7 +118,32 @@ if ('code' in result) {
 }
 ```
 
-成功时返回 `{ redactedText, findingsCount, categories, retryable: false }`。输入无效或正则非法时返回 `{ code, message, retryable: false }`，错误码分别为 `INVALID_INPUT` 和 `INVALID_PATTERN`。错误消息不包含原文或正则内容。
+成功时返回 `{ redactedText, findingsCount, categories, retryable: false }`。
+
+### `scanLocalText`
+
+只需统计命中情况时，使用 `scanLocalText`，无需生成脱敏文本。npm 上的 `0.2.0` 尚未导出此函数。要体验本地构建，请运行 `npm run build`，将下方示例保存为仓库根目录下的 `scan.mjs`，再运行 `node scan.mjs`。这样就能通过包名导入本地构建。
+
+```js
+import { scanLocalText } from 'redact-mcp';
+
+const result = scanLocalText({
+  text: '联系 alice@example.com 处理 CASE-42',
+  customPatterns: ['CASE-\\d+'],
+});
+
+if ('code' in result) {
+  console.error(result.code, result.message);
+} else {
+  console.log(result); // { findingsCount: 2, categories: ['EMAIL', 'CUSTOM'] }
+}
+```
+
+`ScanInput` 中的 `text` 为必填项，`customPatterns` 为可选项。成功时，`ScanResult` 仅含 `findingsCount` 和 `categories`，不包含原文、命中片段或脱敏文本。计数规则与 `scrubLocalText` 和 MCP 的 `scan_text` 一致，重叠的匹配合并计为一次，重复出现的值逐次计数，类别按首次命中顺序列出并去重。
+
+### 错误处理与自定义规则
+
+两个函数遇到无效输入（`INVALID_INPUT`）或非法正则（`INVALID_PATTERN`）时都会返回 `{ code, message, retryable: false }`。通过 `'code' in result` 可识别 `ScanError` 或 `ScrubError`。错误消息不包含原文或正则内容。
 
 `customPatterns` 接受不带分隔符的 JavaScript 正则源码，按 `gu` 标志全局匹配，归入 `CUSTOM`。空正则会报错，零宽匹配会跳过。原生正则执行没有超时限制，请仅使用可信规则，避免可能出现大量回溯的表达式。
 
@@ -137,7 +164,7 @@ if ('code' in result) {
 
 ### `redact_text`
 
-`redact_text` 工具接受与 SDK 相同的输入字段。成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。
+`redact_text` 工具接受与 `scrubLocalText` 相同的输入字段。成功时，`content` 包含文本摘要，`structuredContent` 包含完整 SDK 结果。
 
 ```json
 {"text":"联系 alice@example.com 处理 CASE-42","mode":"placeholder","customPatterns":["CASE-\\d+"]}

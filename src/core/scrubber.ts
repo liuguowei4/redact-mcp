@@ -26,10 +26,18 @@ export type ScrubError = InvalidPattern | {
   retryable: false;
 };
 
+export type ScanInput = Pick<ScrubInput, 'text' | 'customPatterns'>;
+export type ScanResult = Pick<ScrubResult, 'findingsCount' | 'categories'>;
+export type ScanError = ScrubError;
+
 interface Finding {
   start: number;
   end: number;
   category: Category;
+}
+
+function invalidText(): ScanError {
+  return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
 }
 
 function scan(text: string, customPatterns: readonly string[] = []): Finding[] | ScrubError {
@@ -69,11 +77,14 @@ function scan(text: string, customPatterns: readonly string[] = []): Finding[] |
   return merged;
 }
 
-/** Summarize the same merged spans without constructing any replacement text. */
-export function scanLocalText(
-  input: Pick<ScrubInput, 'text' | 'customPatterns'>,
-): Pick<ScrubResult, 'findingsCount' | 'categories'> | ScrubError {
-  const findings = scan(input.text, input.customPatterns);
+/**
+ * Count matches locally and list distinct categories in first-seen order.
+ * No replacement text is constructed. Use 'code' in result to detect errors.
+ */
+export function scanLocalText(input: ScanInput): ScanResult | ScanError {
+  const text = input?.text;
+  if (typeof text !== 'string') return invalidText();
+  const findings = scan(text, input.customPatterns);
   if ('code' in findings) return findings;
   const categories = new Set<Category>();
   for (const { category } of findings) categories.add(category);
@@ -98,10 +109,9 @@ function replaceValue(value: string, category: Category, ordinal: number, mode: 
 
 /** Redact locally. Use 'code' in result to distinguish invalid input from a successful scan. */
 export function scrubLocalText(input: ScrubInput): ScrubResult | ScrubError {
-  if (!input || typeof input.text !== 'string') {
-    return { code: 'INVALID_INPUT', message: 'Expected text to be a string.', retryable: false };
-  }
-  const { text, mode = 'placeholder', stablePlaceholders = false, customPatterns } = input;
+  const text = input?.text;
+  if (typeof text !== 'string') return invalidText();
+  const { mode = 'placeholder', stablePlaceholders = false, customPatterns } = input;
   if (!REDACTION_MODES.includes(mode)) {
     return { code: 'INVALID_INPUT', message: 'Expected placeholder, mask or hash mode.', retryable: false };
   }

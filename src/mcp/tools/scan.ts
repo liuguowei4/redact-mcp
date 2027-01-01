@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { scanLocalText } from '../../core/scrubber.js';
+import { scanLocalText } from '../../index.js';
 import { customPatternsSchema, findingFields, summary, toolError } from './shared.js';
 
 const inputSchema = z.object({
