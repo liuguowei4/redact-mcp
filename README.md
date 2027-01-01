@@ -48,6 +48,25 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 - `--include-summary` adds [counts by category](#counts-by-category) to the result.
 - `--pattern` adds a custom regex and can be repeated. Errors go to stderr with a nonzero exit code. Add `--json` for machine-readable errors.
 
+### Exit codes for CI
+
+By default, a successful run exits with `0` even when it finds sensitive data. Enable `--fail-on-findings` to distinguish findings from execution errors.
+
+| Exit code | With `--fail-on-findings` |
+| --- | --- |
+| `0` | No matches |
+| `1` | Invalid arguments, invalid regex or execution error |
+| `2` | At least one match from a built-in rule or `--pattern` |
+
+The flag changes only the exit code. Redaction, `--dry-run`, `--json` and `--include-summary` keep their usual output. Matches add no error message.
+
+In CI, use `--dry-run` to keep input and redacted text out of logs. Try this PowerShell example with a local build. The npm release `0.2.0` does not support the flag.
+
+```powershell
+node dist/cli.js --fail-on-findings --dry-run --json "alice@example.com"
+$LASTEXITCODE  # 2
+```
+
 ## Modes and rules
 
 | Mode | Result for `alice@example.com` | Behavior |

@@ -3,7 +3,7 @@ import process from 'node:process';
 import { buffer } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { formatSummary } from './format-summary.js';
-import { REDACTION_MODES, scanLocalText, scrubLocalText } from './index.js';
+import { REDACTION_MODES, scanLocalText, scrubLocalText, type ScanResult, type ScrubResult } from './index.js';
 
 const help = `Usage: redact-mcp [options] [--] [text]
        redact-mcp --mcp
@@ -15,6 +15,7 @@ Read UTF-8 from stdin when text is omitted. Prefer stdin for sensitive data.
   --include-summary      Include counts by category (stderr for plain redaction)
   --pattern <regex>      Add a custom pattern (repeatable)
   --dry-run              Report counts and categories only
+  --fail-on-findings     Exit 2 on matches, 0 on no matches, 1 on errors
   --json                 Print machine-readable results
   --mcp                  Start the stdio MCP server
   -h, --help             Show this help
@@ -24,6 +25,18 @@ function fail(code: string, message: string, json: boolean) {
   process.exitCode = 1;
   const error = { code, message, retryable: false };
   process.stderr.write((json ? JSON.stringify(error) : message) + '\n');
+}
+
+function writeResult(result: ScanResult | ScrubResult, json: boolean) {
+  if (!('redactedText' in result)) {
+    const output = json ? JSON.stringify({ ...result, retryable: false }) : formatSummary('Found', result);
+    process.stdout.write(output + '\n');
+  } else if (json) {
+    process.stdout.write(JSON.stringify(result) + '\n');
+  } else {
+    process.stdout.write(result.redactedText);
+    if (result.categoryCounts) process.stderr.write(formatSummary('Redacted', result) + '\n');
+  }
 }
 
 async function main(args: string[]) {
@@ -38,6 +51,7 @@ async function main(args: string[]) {
         'include-summary': { type: 'boolean' },
         pattern: { type: 'string', multiple: true },
         'dry-run': { type: 'boolean' },
+        'fail-on-findings': { type: 'boolean' },
         json: { type: 'boolean' },
         mcp: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -74,29 +88,14 @@ async function main(args: string[]) {
     customPatterns: values.pattern ?? [],
     includeSummary: values['include-summary'],
   };
-  if (values['dry-run']) {
-    const result = scanLocalText(input);
-    if ('code' in result) return fail(result.code, result.message, json);
-    const output = json ? JSON.stringify({ ...result, retryable: false }) : formatSummary('Found', result);
-    process.stdout.write(output + '\n');
-    return;
-  }
+  const result = values['dry-run']
+    ? scanLocalText(input)
+    : scrubLocalText({ ...input, mode, stablePlaceholders: values['stable-placeholders'] });
+  if ('code' in result) return fail(result.code, result.message, json);
 
-  const result = scrubLocalText({
-    ...input,
-    mode,
-    stablePlaceholders: values['stable-placeholders'],
-  });
-  if ('code' in result) {
-    return fail(result.code, result.message, json);
-  }
-
-  if (json) {
-    process.stdout.write(JSON.stringify(result) + '\n');
-  } else {
-    process.stdout.write(result.redactedText);
-    if (input.includeSummary) process.stderr.write(formatSummary('Redacted', result) + '\n');
-  }
+  writeResult(result, json);
+  // Let stdout and stderr drain before the process exits.
+  if (values['fail-on-findings'] && result.findingsCount > 0) process.exitCode = 2;
 }
 
 const args = process.argv.slice(2);

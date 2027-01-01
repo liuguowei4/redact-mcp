@@ -48,6 +48,25 @@ Get-Content -Raw -Encoding utf8 .\events.log | node dist/cli.js --dry-run --json
 - `--include-summary` 在结果中增加[分类命中统计](#分类命中统计)。
 - `--pattern` 可多次传入，每次增加一个自定义正则。出错时 CLI 以非零状态码退出，错误写入标准错误流。加上 `--json` 可获得结构化错误。
 
+### CI 退出码
+
+默认情况下，命令成功执行后即使命中敏感信息也返回 `0`。启用 `--fail-on-findings` 后，可通过退出码区分命中和执行错误。
+
+| 退出码 | 启用 `--fail-on-findings` 后的含义 |
+| --- | --- |
+| `0` | 未命中 |
+| `1` | 参数错误、正则无效或执行出错 |
+| `2` | 内置规则或 `--pattern` 自定义规则至少命中一次 |
+
+该选项只改变退出码。普通脱敏、`--dry-run`、`--json` 和 `--include-summary` 的输出保持不变，命中时不会额外输出错误消息。
+
+在 CI 中建议搭配 `--dry-run`，避免将原文或脱敏文本写入日志。npm 上的 `0.2.0` 尚不支持该选项，请使用本地构建运行以下 PowerShell 示例。
+
+```powershell
+node dist/cli.js --fail-on-findings --dry-run --json "alice@example.com"
+$LASTEXITCODE  # 2
+```
+
 ## 模式与规则
 
 | 模式 | `alice@example.com` 的输出 | 行为 |

@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Exercise the real entry point before dist/ exists, without touching the test process.
-async function run(args: string[], chunks: Buffer[] = []) {
+async function run(args: string[], chunks: Iterable<Buffer> = []) {
   let stdout = '';
   let stderr = '';
   const runtime = {
@@ -99,6 +99,96 @@ describe('CLI', () => {
     });
   });
 
+  describe('--fail-on-findings', () => {
+    const flag = '--fail-on-findings';
+
+    it('documents the exit codes and keeps help successful', async () => {
+      const result = await run([flag, '--help']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(flag);
+      expect(result.stderr).toBe('');
+    });
+
+    it('treats the flag after -- as input and keeps the default exit code', async () => {
+      expect(await run(['--', flag, 'a@example.com'])).toStrictEqual({
+        stdout: '--fail-on-findings [EMAIL_1]', stderr: '', exitCode: 0,
+      });
+    });
+
+    it('exits 0 and preserves clean input', async () => {
+      const text = 'order_id=1234567890';
+      expect(await run([flag, text])).toStrictEqual({ stdout: text, stderr: '', exitCode: 0 });
+    });
+
+    it('exits 0 on empty stdin in a JSON dry run', async () => {
+      const result = await run([flag, '--dry-run', '--json']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toStrictEqual({ findingsCount: 0, categories: [], retryable: false });
+    });
+
+    it('exits 2 and writes the usual redacted text without an error', async () => {
+      expect(await run([flag, 'a@example.com'])).toStrictEqual({
+        stdout: '[EMAIL_1]', stderr: '', exitCode: 2,
+      });
+    });
+
+    it('exits 2 for a custom match and preserves JSON redaction', async () => {
+      const result = await run([flag, '--pattern', 'CASE-\\d+', '--mode', 'mask', '--json', 'CASE-7']);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toStrictEqual({
+        redactedText: 'CA**-7', findingsCount: 1, categories: ['CUSTOM'], retryable: false,
+      });
+    });
+
+    it('keeps the summary on stderr when repeated findings reuse a placeholder', async () => {
+      expect(await run([flag, '--include-summary', '--stable-placeholders', 'a@example.com a@example.com']))
+        .toStrictEqual({
+          stdout: '[EMAIL_1] [EMAIL_1]', stderr: 'Redacted 2 matches (EMAIL=2).\n', exitCode: 2,
+        });
+    });
+
+    it('exits 2 without echoing the input in a plain dry run', async () => {
+      expect(await run([flag, '--dry-run', 'private password=demo42'])).toStrictEqual({
+        stdout: 'Found 1 match (PASSWORD).\n', stderr: '', exitCode: 2,
+      });
+    });
+
+    it('exits 2 and returns only statistics for a JSON dry run over stdin', async () => {
+      const result = await run([flag, '--dry-run', '--json', '--include-summary'], [
+        Buffer.from('private alice@'), Buffer.from('example.com 13800138000'),
+      ]);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toStrictEqual({
+        findingsCount: 2, categories: ['EMAIL', 'PHONE'], categoryCounts: { EMAIL: 1, PHONE: 1 }, retryable: false,
+      });
+    });
+
+    it.each([
+      { args: ['--mode', 'unknown'], code: 'INVALID_ARGS' },
+      { args: ['--dry-run', '--pattern', '[private-pattern'], code: 'INVALID_PATTERN' },
+      { args: ['--pattern', '[private-pattern'], code: 'INVALID_PATTERN' },
+    ])('prioritizes $code over potential findings ($args)', async ({ args, code }) => {
+      const result = await run([flag, '--json', ...args, 'private@example.com']);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).not.toContain('private');
+      expect(JSON.parse(result.stderr)).toStrictEqual({ code, message: expect.any(String), retryable: false });
+    });
+
+    it('exits 1 on a read error without reporting partial findings', async () => {
+      function* brokenInput() {
+        yield Buffer.from('private@example.com');
+        throw new Error('private failure');
+      }
+      expect(await run([flag, '--dry-run'], brokenInput())).toStrictEqual({
+        stdout: '', stderr: 'Could not complete the command.\n', exitCode: 1,
+      });
+    });
+  });
+
   describe('--include-summary', () => {
     const input = 'a@example.com 13800138000 a@example.com';
 
@@ -143,11 +233,12 @@ describe('CLI', () => {
     { args: ['--private-option'], code: 'INVALID_ARGS' },
     { args: ['--stable-placeholders=private-value'], code: 'INVALID_ARGS' },
     { args: ['--include-summary=private-value'], code: 'INVALID_ARGS' },
+    { args: ['--fail-on-findings=private-value'], code: 'INVALID_ARGS' },
     { args: ['--mcp'], code: 'INVALID_ARGS' },
     { args: ['--pattern', '[private-pattern'], code: 'INVALID_PATTERN' },
   ])('reports $code to stderr without echoing arguments ($args)', async ({ args, code }) => {
     const result = await run(['--json', ...args, 'private-text']);
-    expect(result.exitCode).not.toBe(0);
+    expect(result.exitCode).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).not.toContain('private');
     expect(JSON.parse(result.stderr)).toEqual({
